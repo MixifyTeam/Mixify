@@ -88,29 +88,59 @@ The web player is available at **[music.mixify.co.in](https://music.mixify.co.in
  
 Share a favourite, tell us what could feel better, or follow along as Mixify grows.
  
+<h2 align="center">Community &amp; Support</h2>
+
 <p align="center">
-  <a href="https://t.me/mixify20"><img src="https://img.shields.io/badge/Telegram-Updates-6F88A0?style=for-the-badge&amp;logo=telegram&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify Telegram updates" /></a>
-  &nbsp;
-  <a href="https://t.me/MixifyCommunityy"><img src="https://img.shields.io/badge/Telegram-Community-638B8A?style=for-the-badge&amp;logo=telegram&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify Telegram community" /></a>
-  &nbsp;
-  <a href="https://discord.gg/qtVYB2wyH3"><img src="https://img.shields.io/badge/Discord-Join_us-7A80A8?style=for-the-badge&amp;logo=discord&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Join Mixify on Discord" /></a>
+  Connect with the Mixify community and help keep
+  Mixify free, open-source and growing. 💚
 </p>
 
-
-<h2 align="center">Support Mixify</h2>
-
-<p align="center">Mixify is free and open-source. If you enjoy using it, you can support its ongoing development, hosting and maintenance. Every contribution helps keep the music playing. 💚</p>
-
 <p align="center">
-  <a href="https://ko-fi.com/mixify"><img src="https://img.shields.io/badge/Support_us_on-Ko--fi-00DDB3?style=for-the-badge&amp;logo=kofi&amp;logoColor=white&amp;labelColor=182231" height="38" alt="Support Mixify on Ko-fi" /></a>
+  <a href="https://t.me/mixify20">
+    <img src="https://img.shields.io/badge/Telegram-Updates-6F88A0?style=for-the-badge&logo=telegram&logoColor=white" height="30" />
+  </a>
   &nbsp;
-  <a href="https://github.com/sponsors/scisims12"><img src="https://img.shields.io/badge/GitHub-Sponsors-EA4AAA?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=white&amp;labelColor=182231" height="38" alt="Support Mixify on GitHub Sponsors" /></a>
+  <a href="https://t.me/MixifyCommunityy">
+    <img src="https://img.shields.io/badge/Telegram-Community-638B8A?style=for-the-badge&logo=telegram&logoColor=white" height="30" />
+  </a>
+  &nbsp;
+  <a href="https://discord.gg/qtVYB2wyH3">
+    <img src="https://img.shields.io/badge/Discord-Join_us-8185AE?style=for-the-badge&logo=discord&logoColor=white" height="30" />
+  </a>
 </p>
 
-<p align="center">You can also support Mixify for free by sharing it with friends or starring the repository.</p>
+<p align="center">
+  <a href="https://ko-fi.com/mixify">
+    <img src="https://storage.ko-fi.com/cdn/kofi3.png?v=6" height="45" alt="Support Mixify on Ko-fi" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/sponsors/scisims12">
+    <img src="https://img.shields.io/badge/GitHub-Sponsors-C74C8A?style=for-the-badge&logo=githubsponsors&logoColor=white" height="45" />
+  </a>
+</p>
+
+<br />
 
 <p align="center">
-  <a href="https://github.com/MixifyTeam/Mixify"><img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=Star%20Mixify&amp;labelColor=24212B&amp;color=9D8963" height="28" alt="Star Mixify on GitHub" /></a>
+  <img src="assets/paytm-qr.png" width="230" alt="Scan and Support Mixify via UPI" />
+</p>
+
+<p align="center">
+  <strong>Scan &amp; Support Mixify</strong>
+  <br />
+  <sub>Support using any compatible UPI app.</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MixifyTeam/Mixify">
+    <img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&logo=github&label=Star%20Mixify&labelColor=24212B&color=9D8963" height="30" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MixifyTeam/Mixify/stargazers">
+    <img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&label=Star%20Mixify&color=b89d65" alt="Star Mixify">
+  </a>
 </p>
 
 <h2 align="center">Help shape Mixify</h2>
