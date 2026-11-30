@@ -2,7 +2,7 @@
   <img src="assets/mixify-header.png" width="58" align="absmiddle" alt="" />&nbsp; <strong>Mixify</strong>
 </p>
 
-<h1 align="center">Mixify</h1>
+<h1 align="center">Mixify</h2>
 
 <h3 align="center">For the songs that stay with you.</h3>
 
