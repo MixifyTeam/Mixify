@@ -1,8 +1,6 @@
-<p align="center">
-  <img src="assets/mixify-header.png" width="58" align="absmiddle" alt="" />&nbsp; <strong>Mixify</strong>
-</p>
-
-<h1 align="center">Mixify</h2>
+<h1 align="center">
+  <img src="assets/mixify-header.png" width="58" align="absmiddle" alt="" />&nbsp; Mixify
+</1>
 
 <h3 align="center">For the songs that stay with you.</h3>
 
