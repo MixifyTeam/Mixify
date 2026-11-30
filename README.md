@@ -1,8 +1,15 @@
 <p align="center">
+  <a href="https://mixify.co.in/">
+    <img src="assets/mixify-header.png"
+         width="220"
+         alt="Mixify" />
+  </a>
+</p>
+
+<p align="center">
   <a href="https://mixify.co.in/"><img src="https://github.com/MixifyTeam/Mixify/raw/main/assets/mixify-hero.gif" alt="Mixify — Listen. Discover. Enjoy." /></a>
 </p>
-<h1 align="center">Mixify</h1>
- 
+
 <p align="center"><strong>For the songs that stay with you.</strong></p>
 <p align="center">A free, open-source music app for Android, with a companion web player.<br />Made with care. Shared with you.</p>
 <p align="center">
