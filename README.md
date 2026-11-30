@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/mixify-header.png" width="58" align="absmiddle" alt="" />&nbsp; Mixify
+  <img src="assets/mixify1header.png" width="58" align="absmiddle" alt="" />&nbsp; Mixify
 </1>
 
 <h3 align="center">For the songs that stay with you.</h3>
