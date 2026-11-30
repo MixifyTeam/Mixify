@@ -137,12 +137,6 @@ Share a favourite, tell us what could feel better, or follow along as Mixify gro
   </a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/MixifyTeam/Mixify/stargazers">
-    <img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&label=Star%20Mixify&color=b89d65" alt="Star Mixify">
-  </a>
-</p>
-
 <h2 align="center">Help shape Mixify</h2>
  
 Found a bug or have an idea? [Open an issue](https://github.com/MixifyTeam/Mixify/issues). Feedback and bug reports are welcome.
