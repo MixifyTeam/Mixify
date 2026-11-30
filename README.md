@@ -48,13 +48,16 @@ More screenshots and the full feature list are on [mixify.co.in](https://mixify.
   &nbsp;
   <a href="https://apkpure.com/p/com.mixify.app"><img src="https://img.shields.io/badge/APKPure-Mixify-748C85?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify on APKPure" /></a>
 </p>
-1. Open the [latest release](https://github.com/MixifyTeam/Mixify/releases/latest) and read its notes.
-2. Choose the phone APK that matches your device, or the universal APK when available.
-3. Open the APK, allow installation from that source if Android asks, and install Mixify.
-**Already using Mixify?** Install a compatible update signed with the same key over your existing app. Avoid uninstalling first if you want to keep your local app data.
- 
-[All releases](https://github.com/MixifyTeam/Mixify/releases)
- 
+1. Open the latest release and read its notes.
+2. Choose the APK that matches your device, or the universal APK when available.
+3. Open the APK and install Mixify.
+
+**Already using Mixify?**
+
+Install the latest compatible update over your existing app. Avoid uninstalling first to keep your local app data.
+
+[View all releases](https://github.com/MixifyTeam/Mixify/releases)
+
 Availability on third-party stores may differ from GitHub.
 
 <h2 align="center">Mixify Web Player</h2>
