@@ -60,13 +60,11 @@ Availability on third-party stores may differ from GitHub.
 <h2 align="center">Mixify Web Player</h2>
 
 <p align="center">
- <p align="center">
   <a href="https://music.mixify.co.in/home">
     <img src="assets/mixify-banner.png"
          width="900"
          alt="Mixify Web Player for Windows, macOS and Linux" />
   </a>
-</p>
 </p>
 
 Prefer listening on a computer? The **[Mixify Web Player](https://music.mixify.co.in/home)** brings your music library, playlists, albums and synced lyrics to the browser, with the same Mixify feel.
@@ -96,16 +94,25 @@ Share a favourite, tell us what could feel better, or follow along as Mixify gro
 </p>
 
 
-If Mixify has found a place in your day, sharing it with a friend, starring the project, or helping fix a bug all help it grow. [Sponsorship](https://github.com/sponsors/scisims12) supports ongoing maintenance and development.
- 
+<h2 align="center">Support Mixify</h2>
+
+<p align="center">Mixify is free and open-source. If you enjoy using it, you can support its ongoing development, hosting and maintenance. Every contribution helps keep the music playing. 💚</p>
+
 <p align="center">
-  <a href="https://github.com/sponsors/scisims12"><img src="https://img.shields.io/badge/Sponsor-Mixify-A7778C?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Sponsor Mixify" /></a>
+  <a href="https://ko-fi.com/mixify"><img src="https://img.shields.io/badge/Support_us_on-Ko--fi-00DDB3?style=for-the-badge&amp;logo=kofi&amp;logoColor=white&amp;labelColor=182231" height="38" alt="Support Mixify on Ko-fi" /></a>
   &nbsp;
+  <a href="https://github.com/sponsors/scisims12"><img src="https://img.shields.io/badge/GitHub-Sponsors-EA4AAA?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=white&amp;labelColor=182231" height="38" alt="Support Mixify on GitHub Sponsors" /></a>
+</p>
+
+<p align="center">You can also support Mixify for free by sharing it with friends or starring the repository.</p>
+
+<p align="center">
   <a href="https://github.com/MixifyTeam/Mixify"><img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=Star%20Mixify&amp;labelColor=24212B&amp;color=9D8963" height="28" alt="Star Mixify on GitHub" /></a>
 </p>
+
 <h2 align="center">Help shape Mixify</h2>
  
-Found a bug or have an idea? [Open an issue](https://github.com/MixifyTeam/Mixify/issues). Code, documentation and thoughtful feedback are all welcome.
+Found a bug or have an idea? [Open an issue](https://github.com/MixifyTeam/Mixify/issues). Feedback and bug reports are welcome.
  
 <details>
 <summary><strong>Reporting a bug</strong></summary>
@@ -120,9 +127,8 @@ For security-sensitive issues, follow the private reporting guidance below.
  
 </details>
 <details>
-<summary><strong>Contributing & building from source</strong></summary>
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before starting. Check existing issues, fork the repository, and create a branch for your change.
- 
+<summary><strong>Building from source</strong></summary>
+
 You'll need a recent stable version of [Android Studio](https://developer.android.com/studio), its JDK and Android SDK tools, and an Android device or emulator.
  
 ```bash
@@ -143,12 +149,9 @@ On Windows:
 ```
  
 For release builds, copy `keystore.properties.example` to `keystore.properties` and fill in your own signing details. Never commit this file or your signing keys.
- 
-Test your changes, then open a pull request explaining what changed and how you tested it.
- 
+
 </details>
-Thank you to [everyone who contributes](https://github.com/MixifyTeam/Mixify/graphs/contributors), in code and beyond.
- 
+
 <h2 align="center">Built on shared work</h2>
  
 **Mixify's current interface and code are based on BitChord 1.9 by [kushagrasinghx](https://github.com/kushagrasinghx).** Mixify's branding, configuration and subsequent changes are maintained by [Priyanshu Sharma](https://github.com/scisims12).
@@ -216,6 +219,6 @@ Mixify is distributed under the **[GNU General Public License v3.0](LICENSE)**. 
   &nbsp;
   <a href="https://mixify.co.in/"><img src="https://img.shields.io/badge/Website-Mixify-748C85?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify website" /></a>
   &nbsp;
-  <a href="https://github.com/sponsors/scisims12"><img src="https://img.shields.io/badge/Support-Mixify-A7778C?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Support Mixify" /></a>
+  <a href="https://ko-fi.com/mixify"><img src="https://img.shields.io/badge/Support-Mixify-00DDB3?style=for-the-badge&amp;logo=kofi&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Support Mixify" /></a>
 </p>
  
