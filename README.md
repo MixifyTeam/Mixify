@@ -248,7 +248,7 @@ Mixify is distributed under the **[GNU General Public License v3.0](LICENSE)**. 
 
 <p align="center">
   <strong>Mixify</strong><br />
-  <sub>Listen. Discover. Enjoy.</sub>
+  <sub>Listen. Discover. Enjoy.💕</sub>
 </p>
 
 <p align="center">
