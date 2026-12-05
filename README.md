@@ -20,7 +20,7 @@
   <a href="#start-listening">Download</a> · <a href="#little-things-that-make-listening-yours">Features</a> · <a href="#mixify-web-player">Web Player</a> · <a href="#community--support">Support</a> · <a href="#disclaimer">Disclaimer</a> · <a href="https://mixify.co.in/">Website</a>
 </p>
 
-> <img src="https://img.shields.io/badge/Important-00DDB3?style=flat-square&logo=info&logoColor=white" alt="Important" />
+> **⚠️ Important — Independent music client**
 >
 > Mixify is an independent third-party music client. It is not affiliated with, endorsed by, or sponsored by Google, YouTube or YouTube Music. Use it in accordance with applicable laws and service terms.
 
