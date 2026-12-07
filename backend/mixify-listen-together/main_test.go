@@ -550,3 +550,233 @@ func TestWebSocketTokenAsSubprotocol(t *testing.T) {
 		t.Fatalf("expected 401 for a wrong subprotocol token, got %v", err)
 	}
 }
+
+func TestEncryptedChatRelayAndSyncIsolation(t *testing.T) {
+	ts := setupTestServer()
+	defer ts.Close()
+
+	createBody, _ := json.Marshal(map[string]string{"userId": "u1", "deviceId": "d1", "displayName": "Host"})
+	createRes, err := http.Post(ts.URL+"/api/parties", "application/json", bytes.NewReader(createBody))
+	if err != nil || createRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create party failed: %v", err)
+	}
+	var hostJoin map[string]interface{}
+	_ = json.NewDecoder(createRes.Body).Decode(&hostJoin)
+	code := hostJoin["code"].(string)
+	hostToken := hostJoin["token"].(string)
+	hostMember := hostJoin["you"].(map[string]interface{})["memberId"].(string)
+
+	joinBody, _ := json.Marshal(map[string]string{"userId": "u2", "deviceId": "d2", "displayName": "Guest"})
+	joinRes, err := http.Post(fmt.Sprintf("%s/api/parties/%s/join", ts.URL, code), "application/json", bytes.NewReader(joinBody))
+	if err != nil || joinRes.StatusCode != http.StatusOK {
+		t.Fatalf("join party failed: %v", err)
+	}
+	var guestJoin map[string]interface{}
+	_ = json.NewDecoder(joinRes.Body).Decode(&guestJoin)
+	guestToken := guestJoin["token"].(string)
+	guestMember := guestJoin["you"].(map[string]interface{})["memberId"].(string)
+
+	wsURL, _ := url.Parse(ts.URL)
+	wsURL.Scheme = "ws"
+	wsURL.Path = fmt.Sprintf("/ws/parties/%s", code)
+
+	dialMember := func(tok string) *websocket.Conn {
+		h := http.Header{}
+		h.Set("Authorization", "Bearer "+tok)
+		ws, _, err := websocket.DefaultDialer.Dial(wsURL.String(), h)
+		if err != nil {
+			t.Fatalf("ws dial failed: %v", err)
+		}
+		var welcome map[string]interface{}
+		_ = ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+		if err := ws.ReadJSON(&welcome); err != nil {
+			t.Fatalf("read welcome: %v", err)
+		}
+		return ws
+	}
+
+	hostWS := dialMember(hostToken)
+	defer hostWS.Close()
+	guestWS := dialMember(guestToken)
+	defer guestWS.Close()
+
+	readUntilType := func(ws *websocket.Conn, wantType string) map[string]interface{} {
+		for i := 0; i < 8; i++ {
+			_ = ws.SetReadDeadline(time.Now().Add(2 * time.Second))
+			var f map[string]interface{}
+			if err := ws.ReadJSON(&f); err != nil {
+				t.Fatalf("expected frame %q, read err: %v", wantType, err)
+			}
+			if f["type"] == wantType {
+				return f
+			}
+		}
+		t.Fatalf("did not receive frame type %q", wantType)
+		return nil
+	}
+
+	// 0. Healthz advertises E2EE chat relay support
+	healthRes, err := http.Get(ts.URL + "/healthz")
+	if err != nil || healthRes.StatusCode != http.StatusOK {
+		t.Fatalf("healthz failed: %v", err)
+	}
+	var healthBody map[string]interface{}
+	_ = json.NewDecoder(healthRes.Body).Decode(&healthBody)
+	if healthBody["chatRelay"] != true {
+		t.Fatalf("expected chatRelay=true in /healthz, got %v", healthBody["chatRelay"])
+	}
+
+	// 1. Guest announces keys to room; host receives stamped announcement
+	if err := guestWS.WriteJSON(map[string]interface{}{
+		"type":           protocol.FrameChatKeyAnnounce,
+		"senderMemberId": hostMember,
+		"identityPub":    "guestIdPubB64",
+		"dhPub":          "guestDhPubB64",
+		"keySeq":         1,
+		"timestampMs":    1700000000001,
+		"replyExpected":  true,
+		"signature":      "guestSigB64",
+	}); err != nil {
+		t.Fatalf("write guest key announce: %v", err)
+	}
+	relayedAnnounce := readUntilType(hostWS, protocol.FrameChatKeyAnnounce)
+	if relayedAnnounce["senderMemberId"] != guestMember {
+		t.Fatalf("expected stamped guest announce senderMemberId %q, got %v", guestMember, relayedAnnounce["senderMemberId"])
+	}
+	if relayedAnnounce["replyExpected"] != true {
+		t.Fatalf("expected replyExpected=true preserved")
+	}
+
+	// 2. Host replies directly to guest via targetMemberId
+	if err := hostWS.WriteJSON(map[string]interface{}{
+		"type":           protocol.FrameChatKeyAnnounce,
+		"targetMemberId": guestMember,
+		"identityPub":    "hostIdPubB64",
+		"dhPub":          "hostDhPubB64",
+		"keySeq":         1,
+		"timestampMs":    1700000000002,
+		"replyExpected":  false,
+		"signature":      "hostSigB64",
+	}); err != nil {
+		t.Fatalf("write host key announce: %v", err)
+	}
+	hostAnnounceOnGuest := readUntilType(guestWS, protocol.FrameChatKeyAnnounce)
+	if hostAnnounceOnGuest["senderMemberId"] != hostMember {
+		t.Fatalf("expected host announce senderMemberId %q, got %v", hostMember, hostAnnounceOnGuest["senderMemberId"])
+	}
+
+	// 3. Guest sends chatKeyRequest; relayed to host with stamped senderMemberId
+	if err := guestWS.WriteJSON(map[string]interface{}{
+		"type":   protocol.FrameChatKeyRequest,
+		"reason": "join",
+		"epoch":  0,
+	}); err != nil {
+		t.Fatalf("write chatKeyRequest: %v", err)
+	}
+	reqOnHost := readUntilType(hostWS, protocol.FrameChatKeyRequest)
+	if reqOnHost["senderMemberId"] != guestMember || reqOnHost["reason"] != "join" {
+		t.Fatalf("unexpected relayed chatKeyRequest: %v", reqOnHost)
+	}
+
+	// 4. Non-host cannot distribute room keys
+	if err := guestWS.WriteJSON(map[string]interface{}{
+		"type":       protocol.FrameChatKeyDist,
+		"epoch":      1,
+		"hostDhPub":  "abc",
+		"memberIds":  []string{hostMember, guestMember},
+		"envelopes":  []interface{}{},
+		"signature":  "sig",
+	}); err != nil {
+		t.Fatalf("write non-host key dist: %v", err)
+	}
+	errFrame := readUntilType(guestWS, protocol.FrameError)
+	if errFrame["error"] != "host_only" {
+		t.Fatalf("expected host_only error, got %v", errFrame["error"])
+	}
+
+	// 5. Host distributes encrypted key bundle and relay stamps authoritative senderMemberId
+	if err := hostWS.WriteJSON(map[string]interface{}{
+		"type":           protocol.FrameChatKeyDist,
+		"senderMemberId": "spoofed_id",
+		"targetMemberId": guestMember,
+		"epoch":          1,
+		"hostDhPub":      "hostDhPubB64",
+		"memberIds":      []string{hostMember, guestMember},
+		"envelopes":      []interface{}{map[string]interface{}{"recipientMemberId": guestMember}},
+		"signature":      "sigB64",
+	}); err != nil {
+		t.Fatalf("write host key dist: %v", err)
+	}
+	relayedDist := readUntilType(guestWS, protocol.FrameChatKeyDist)
+	if relayedDist["senderMemberId"] != hostMember {
+		t.Fatalf("expected server-stamped senderMemberId %q, got %v", hostMember, relayedDist["senderMemberId"])
+	}
+
+	// 6. Guest sends encrypted chat message with spoofed senderMemberId; host receives real guestMember
+	if err := guestWS.WriteJSON(map[string]interface{}{
+		"type":           protocol.FrameChatMessage,
+		"senderMemberId": hostMember,
+		"messageId":      "msg-1",
+		"epoch":          1,
+		"senderSeq":      1,
+		"salt":           "c2FsdA==",
+		"iv":             "aXY=",
+		"ciphertext":     "ZW5jcnlwdGVk",
+		"signature":      "c2ln",
+	}); err != nil {
+		t.Fatalf("write chat message: %v", err)
+	}
+	relayedMsg := readUntilType(hostWS, protocol.FrameChatMessage)
+	if relayedMsg["senderMemberId"] != guestMember {
+		t.Fatalf("expected senderMemberId %q, got %v", guestMember, relayedMsg["senderMemberId"])
+	}
+	if relayedMsg["ciphertext"] != "ZW5jcnlwdGVk" {
+		t.Fatalf("expected ciphertext preserved")
+	}
+
+	// 7. Host replies with encrypted chat message; guest receives stamped hostMember
+	if err := hostWS.WriteJSON(map[string]interface{}{
+		"type":       protocol.FrameChatMessage,
+		"messageId":  "msg-2",
+		"epoch":      1,
+		"senderSeq":  1,
+		"salt":       "c2FsdDI=",
+		"iv":         "aXYy",
+		"ciphertext": "cmVwbHk=",
+		"signature":  "c2lnMg==",
+	}); err != nil {
+		t.Fatalf("write host chat message: %v", err)
+	}
+	hostMsgOnGuest := readUntilType(guestWS, protocol.FrameChatMessage)
+	if hostMsgOnGuest["senderMemberId"] != hostMember || hostMsgOnGuest["ciphertext"] != "cmVwbHk=" {
+		t.Fatalf("unexpected relayed host chat message: %v", hostMsgOnGuest)
+	}
+
+	// 8. Oversized chat payload is rejected
+	if err := guestWS.WriteJSON(map[string]interface{}{
+		"type":       protocol.FrameChatMessage,
+		"messageId":  "msg-big",
+		"epoch":      1,
+		"senderSeq":  2,
+		"salt":       "c2FsdA==",
+		"iv":         "aXY=",
+		"ciphertext": strings.Repeat("A", protocol.MaxChatFrameBytes+10),
+		"signature":  "c2ln",
+	}); err != nil {
+		t.Fatalf("write oversized chat: %v", err)
+	}
+	bigErr := readUntilType(guestWS, protocol.FrameError)
+	if bigErr["error"] != "invalid_chat_frame" && bigErr["error"] != "chat_payload_too_large" {
+		t.Fatalf("expected size rejection error, got %v", bigErr["error"])
+	}
+
+	// 9. Playback sync state & queue seq remain completely untouched by chat frames
+	p := store.Find(code)
+	p.Lock()
+	seq := p.Playback.Seq
+	qSeq := p.Playback.QueueSeq
+	p.Unlock()
+	if seq != 0 || qSeq != 0 {
+		t.Fatalf("expected playback seq=0, queueSeq=0 after chat frames, got seq=%d queueSeq=%d", seq, qSeq)
+	}
+}

@@ -192,6 +192,17 @@ Server → client:
 {"type": "bye",     "reason": "left"}
 ```
 
+#### Ephemeral End-to-End Encrypted Chat Relay Frames
+
+Clients also exchange ephemeral end-to-end encrypted chat control and message frames on `/ws/parties/{code}`:
+
+- `chatKeyAnnounce`: public identity (Ed25519) + key-exchange (X25519) key bundle, self-signed.
+- `chatKeyRequest`: listener request to the host for the current encrypted epoch key.
+- `chatKeyDist`: **host-only** (`403 host_only` otherwise) encrypted group key envelopes wrapped per recipient.
+- `chatMessage`: AES-256-GCM ciphertext + Ed25519 sender signature (`senderSeq`, `messageId`, `epoch`).
+
+The server **never** stores chat history, **never** receives plaintext chat messages or plaintext room keys, caps relayed chat frames to `MaxChatFrameBytes` (8 KB), authoritatively overwrites `senderMemberId` from the authenticated WebSocket member, and never mutates `playback.seq` or `queue.seq`.
+
 Every mutation bumps `playback.seq`. **Clients must ignore any state whose `seq`
 is not greater than the last one they applied** — that is what makes two people
 hitting pause at the same moment settle instead of oscillate. A control is

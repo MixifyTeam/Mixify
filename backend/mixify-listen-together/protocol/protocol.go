@@ -26,6 +26,17 @@ const (
 	FrameReport    = "report"
 )
 
+// Bidirectional E2EE chat relay frame types (transient in-memory relay only)
+const (
+	FrameChatKeyAnnounce = "chatKeyAnnounce"
+	FrameChatKeyDist     = "chatKeyDist"
+	FrameChatKeyRequest  = "chatKeyRequest"
+	FrameChatMessage     = "chatMessage"
+)
+
+// MaxChatFrameBytes caps relayed encrypted chat payloads to keep room frames bounded.
+const MaxChatFrameBytes = 8192
+
 // Control actions
 const (
 	ActionPlay        = "play"

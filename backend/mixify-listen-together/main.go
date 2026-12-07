@@ -250,17 +250,21 @@ func handleRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"service":    "bitchord-listen-together",
-		"members":    store.MemberCount(),
-		"parties":    store.Len(),
-		"serverMs":   clock.NowMs(),
+		"service":         "bitchord-listen-together",
+		"protocolVersion": 2,
+		"chatRelay":       true,
+		"members":         store.MemberCount(),
+		"parties":         store.Len(),
+		"serverMs":        clock.NowMs(),
 	})
 }
 
 func handleHealthz(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, http.StatusOK, map[string]interface{}{
-		"ok":       true,
-		"serverMs": clock.NowMs(),
+		"ok":              true,
+		"protocolVersion": 2,
+		"chatRelay":       true,
+		"serverMs":        clock.NowMs(),
 	})
 }
 
@@ -1003,6 +1007,172 @@ func handleSocketFrame(p *party.Party, member *party.Member, sc *hub.SafeConn, f
 				"error":   errCode,
 				"message": errMsg,
 			})
+		}
+
+	case protocol.FrameChatKeyAnnounce,
+		protocol.FrameChatKeyDist,
+		protocol.FrameChatKeyRequest,
+		protocol.FrameChatMessage:
+		handleChatRelay(p, member, sc, kind, frame)
+	}
+}
+
+func handleChatRelay(p *party.Party, member *party.Member, sc *hub.SafeConn, kind string, frame map[string]interface{}) {
+	relay := map[string]interface{}{
+		"type":           kind,
+		"senderMemberId": member.MemberId,
+	}
+
+	copyString := func(key string, maxLen int) (string, bool) {
+		val, ok := frame[key].(string)
+		if !ok || val == "" || len(val) > maxLen {
+			return "", false
+		}
+		relay[key] = val
+		return val, true
+	}
+
+	targetId := ""
+	if rawTarget, ok := frame["targetMemberId"].(string); ok && rawTarget != "" {
+		if _, exists := p.Members[rawTarget]; !exists {
+			_ = sc.WriteJSON(map[string]interface{}{
+				"type":    protocol.FrameError,
+				"error":   "invalid_target",
+				"message": "Target listener is not in this party.",
+			})
+			return
+		}
+		targetId = rawTarget
+		relay["targetMemberId"] = targetId
+	}
+
+	switch kind {
+	case protocol.FrameChatKeyAnnounce:
+		if _, ok := copyString("identityPub", 256); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key announcement."})
+			return
+		}
+		if _, ok := copyString("dhPub", 256); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key announcement."})
+			return
+		}
+		if _, ok := copyString("signature", 256); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key announcement."})
+			return
+		}
+		if keySeq, ok := frame["keySeq"].(float64); ok && keySeq >= 1 {
+			relay["keySeq"] = int64(keySeq)
+		} else {
+			relay["keySeq"] = int64(1)
+		}
+		if ts, ok := frame["timestampMs"].(float64); ok {
+			relay["timestampMs"] = int64(ts)
+		}
+		if replyExpected, ok := frame["replyExpected"].(bool); ok {
+			relay["replyExpected"] = replyExpected
+		}
+
+	case protocol.FrameChatKeyDist:
+		if !member.IsHost {
+			_ = sc.WriteJSON(map[string]interface{}{
+				"type":    protocol.FrameError,
+				"error":   "host_only",
+				"message": "Only the host can distribute party chat keys.",
+			})
+			return
+		}
+		epochNum, okEpoch := frame["epoch"].(float64)
+		if !okEpoch || epochNum < 1 {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key epoch."})
+			return
+		}
+		relay["epoch"] = int64(epochNum)
+		if _, ok := copyString("hostDhPub", 256); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key distribution."})
+			return
+		}
+		if _, ok := copyString("signature", 256); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key distribution."})
+			return
+		}
+		if memberIds, ok := frame["memberIds"].([]interface{}); ok && len(memberIds) <= p.MaxMembers {
+			relay["memberIds"] = memberIds
+		} else {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key distribution members."})
+			return
+		}
+		if envelopes, ok := frame["envelopes"].([]interface{}); ok && len(envelopes) <= p.MaxMembers {
+			relay["envelopes"] = envelopes
+		} else {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid key envelopes."})
+			return
+		}
+		if ts, ok := frame["timestampMs"].(float64); ok {
+			relay["timestampMs"] = int64(ts)
+		}
+
+	case protocol.FrameChatKeyRequest:
+		if reason, ok := frame["reason"].(string); ok && len(reason) <= 64 {
+			relay["reason"] = reason
+		}
+		if epochNum, ok := frame["epoch"].(float64); ok && epochNum >= 0 {
+			relay["epoch"] = int64(epochNum)
+		}
+
+	case protocol.FrameChatMessage:
+		if _, ok := copyString("messageId", 128); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Missing messageId."})
+			return
+		}
+		epochNum, okEpoch := frame["epoch"].(float64)
+		seqNum, okSeq := frame["senderSeq"].(float64)
+		if !okEpoch || epochNum < 1 || !okSeq || seqNum < 1 {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid message epoch or sequence."})
+			return
+		}
+		relay["epoch"] = int64(epochNum)
+		relay["senderSeq"] = int64(seqNum)
+		if _, ok := copyString("salt", 128); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid message salt."})
+			return
+		}
+		if _, ok := copyString("iv", 128); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid message iv."})
+			return
+		}
+		if _, ok := copyString("ciphertext", protocol.MaxChatFrameBytes); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid message ciphertext."})
+			return
+		}
+		if _, ok := copyString("signature", 256); !ok {
+			_ = sc.WriteJSON(map[string]interface{}{"type": protocol.FrameError, "error": "invalid_chat_frame", "message": "Invalid message signature."})
+			return
+		}
+		relay["serverMs"] = clock.NowMs()
+	}
+
+	encoded, err := json.Marshal(relay)
+	if err != nil || len(encoded) > protocol.MaxChatFrameBytes {
+		_ = sc.WriteJSON(map[string]interface{}{
+			"type":    protocol.FrameError,
+			"error":   "chat_payload_too_large",
+			"message": "Encrypted chat payload exceeds maximum allowed size.",
+		})
+		return
+	}
+
+	p.Touch()
+	switch kind {
+	case protocol.FrameChatKeyRequest:
+		host := p.Host()
+		if host != nil && host.MemberId != member.MemberId {
+			hubInst.Send(p.Code, host.MemberId, relay)
+		}
+	default:
+		if targetId != "" {
+			hubInst.Send(p.Code, targetId, relay)
+		} else {
+			hubInst.Broadcast(p.Code, relay, member.MemberId)
 		}
 	}
 }
