@@ -34,7 +34,7 @@ A favourite on repeat, something new to discover, or a song shared with a friend
 
 <h2 align="center">Little things that make listening yours</h2>
 
-- **Listen Together** — Play music in sync with friends.
+- **Listen Together** — Play music in sync with friends and chat while you listen.
 - **Custom Lock Screen** — Make the lock screen player your own.
 - **Lyrics** — Follow the words as you listen.
 - **Video Player** — Switch between song and video playback.
