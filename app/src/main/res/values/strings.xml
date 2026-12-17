@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Mixify</string>
     <string name="playback_channel_name">Now playing</string>
     <string name="download_channel_name">Downloads</string>
@@ -1028,6 +1028,61 @@
     <string name="listen_together_status_all_offline">Both custom server and default server are offline</string>
     <string name="listen_together_top_bar_fallback">Fallback · %1$s</string>
 
+    <!-- Nearby Jam Strings -->
+    <string name="nearby_jam" translatable="false">Nearby Jam</string>
+    <string name="nearby_jam_subtitle" translatable="false">Listen together with people nearby.</string>
+    <string name="nearby_jam_start_host" translatable="false">Start Nearby Jam</string>
+    <string name="nearby_jam_start_host_desc" translatable="false">Broadcast a room so friends nearby can join with one tap.</string>
+    <string name="nearby_jam_find_nearby" translatable="false">Find Nearby</string>
+    <string name="nearby_jam_find_nearby_desc" translatable="false">Search for nearby Mixify rooms to join automatically.</string>
+    <string name="nearby_jam_join_with_code" translatable="false">Join with Code</string>
+    <string name="nearby_jam_discoverable" translatable="false">Your Jam is discoverable</string>
+    <string name="nearby_jam_stop_visibility" translatable="false">Stop Nearby Visibility</string>
+    <string name="nearby_jam_end_jam" translatable="false">End Jam</string>
+    <string name="nearby_jam_searching" translatable="false">Searching for nearby Mixify devices…</string>
+    <string name="nearby_jam_available_hosts" translatable="false">Available Hosts</string>
+    <string name="nearby_jam_no_hosts_found" translatable="false">No nearby Jams found yet. Make sure the host has started Nearby Jam.</string>
+    <string name="nearby_jam_connecting" translatable="false">Connecting…</string>
+    <string name="nearby_jam_verify_title" translatable="false">Verify Connection</string>
+    <string name="nearby_jam_verify_desc" translatable="false">Confirm that both devices display the same verification code.</string>
+    <string name="nearby_jam_accept" translatable="false">Connect</string>
+    <string name="nearby_jam_decline" translatable="false">Decline</string>
+    <string name="nearby_jam_request_to_join" translatable="false">Request to Join</string>
+    <string name="nearby_jam_join_confirm_title" translatable="false">Join %1$s’s Jam?</string>
+    <string name="nearby_jam_join_confirm_desc" translatable="false">You will join room %1$s and listen together.</string>
+    <string name="nearby_jam_join_now" translatable="false">Join Jam</string>
+    <string name="nearby_jam_joined_title" translatable="false">Successfully Joined!</string>
+    <string name="nearby_jam_joined_desc" translatable="false">You are now synchronized in room %1$s.</string>
+    <string name="nearby_jam_open_player" translatable="false">Open Listen Together</string>
+    <string name="nearby_jam_permissions_required" translatable="false">Nearby permissions required</string>
+    <string name="nearby_jam_permissions_desc" translatable="false">Mixify requires Bluetooth and nearby device permissions to discover nearby friends.</string>
+    <string name="nearby_jam_grant_permissions" translatable="false">Grant Permissions</string>
+    <string name="nearby_jam_bluetooth_disabled" translatable="false">Bluetooth is disabled</string>
+    <string name="nearby_jam_bluetooth_enable_hint" translatable="false">Please enable Bluetooth in your device settings to use Nearby Jam.</string>
+    <string name="nearby_jam_play_services_missing" translatable="false">Google Play services required</string>
+    <string name="nearby_jam_play_services_desc" translatable="false">Nearby Connections requires Google Play services to be installed and enabled.</string>
+    <string name="nearby_jam_connected_members" translatable="false">Connected nearby devices</string>
+    <string name="nearby_jam_incoming_request" translatable="false">Incoming connection request</string>
+    <string name="nearby_jam_visibility" translatable="false">Make This Device Visible</string>
+    <string name="nearby_jam_visibility_desc" translatable="false">Allow nearby friends to discover you and invite you to Jams</string>
+    <string name="nearby_jam_visibility_header" translatable="false">Nearby Visibility</string>
+    <string name="nearby_jam_visibility_footer" translatable="false">When enabled, your device is discoverable across all app screens so friends can invite you without you opening Nearby Jam first.</string>
+    <string name="nearby_jam_stop_searching" translatable="false">Stop Searching</string>
+    <string name="nearby_jam_active_indicator" translatable="false">Nearby Jam</string>
+    <string name="nearby_jam_pending_join" translatable="false">Pending Join Request</string>
+    <string name="nearby_jam_broadcast_only" translatable="false">Stop Broadcasting</string>
+    <string name="nearby_jam_resume_broadcast" translatable="false">Start Broadcasting</string>
+    <string name="nearby_jam_device_found" translatable="false">Device Found (%1$d)</string>
+    <string name="nearby_jam_connected_status" translatable="false">Connected</string>
+    <string name="nearby_jam_disconnected_status" translatable="false">Disconnected</string>
+    <string name="nearby_jam_refresh" translatable="false">Refresh</string>
+    <string name="nearby_jam_retry" translatable="false">Retry</string>
+    <string name="nearby_jam_open_app_settings" translatable="false">App Settings</string>
+    <string name="nearby_jam_location_disabled" translatable="false">Location services are disabled</string>
+    <string name="nearby_jam_location_enable_hint" translatable="false">Please turn on Location in device settings so Android can scan for nearby Bluetooth and Wi-Fi devices.</string>
+    <string name="nearby_jam_wifi_disabled" translatable="false">Wi-Fi is disabled</string>
+    <string name="nearby_jam_wifi_enable_hint" translatable="false">Enable Wi-Fi for faster nearby discovery, stable peer connections, and synchronized music playback.</string>
+
     <string name="vietnamese">Vietnamese</string>
 
     <string name="miscellaneous_footer">When enabled, closing the app from the recent apps screen will also stop music playback.</string>
@@ -1300,4 +1355,137 @@
     <string name="no_audio_version">No audio version found for this video</string>
     <string name="no_video_version">No video version found for this song</string>
     <string name="version_switch_in_party">Everyone in Listen Together hears the same version</string>
+    <!-- Settings: Custom lock screen -->
+    <string name="custom_lock_screen" translatable="false">Custom lock screen</string>
+    <string name="custom_lock_screen_subtitle" translatable="false">Show custom lock screen controls when music is playing</string>
+    <string name="lock_screen_style" translatable="false">Lock screen style</string>
+    <string name="lock_screen_style_fullscreen" translatable="false">Full screen</string>
+    <string name="lock_screen_style_notification_bar" translatable="false">Notification bar</string>
+    <!-- Lock screen setup guide -->
+    <string name="lock_setup_title" translatable="false">Lock screen setup</string>
+    <string name="lock_setup_subtitle" translatable="false">Grant permissions so custom lock screen works reliably</string>
+    <string name="lock_setup_overlay_title" translatable="false">Display over other apps</string>
+    <string name="lock_setup_overlay_subtitle" translatable="false">Allows displaying player controls over lock screen</string>
+    <string name="lock_setup_fullscreen_title" translatable="false">Full-screen notifications</string>
+    <string name="lock_setup_fullscreen_subtitle" translatable="false">Allows showing full-screen lock screen activity on Android 14+</string>
+    <string name="lock_setup_battery_title" translatable="false">Battery: no restrictions</string>
+    <string name="lock_setup_battery_subtitle" translatable="false">Prevents system from closing lock screen during playback</string>
+    <string name="lock_setup_manufacturer_title" translatable="false">Manufacturer permissions</string>
+    <string name="lock_setup_manufacturer_subtitle" translatable="false">Enable Show on lock screen, Display pop-up windows while in background, and Autostart in system settings.</string>
+    <string name="lock_setup_generic_note" translatable="false">If the lock screen does not appear, check the battery and pop-up settings for Mixify</string>
+    <string name="lock_setup_open_settings" translatable="false">Open settings</string>
+    <string name="lock_setup_grant" translatable="false">Grant</string>
+    <string name="lock_setup_granted" translatable="false">Granted</string>
+    <!-- Listen Together E2EE Chat -->
+    <string name="listen_together_chat_header" translatable="false">Party chat</string>
+    <string name="listen_together_chat_footer" translatable="false">End-to-end encrypted in memory for this party session only. No message history is stored on the server.</string>
+    <string name="listen_together_chat_status_encrypted" translatable="false">Encrypted</string>
+    <string name="listen_together_chat_status_securing" translatable="false">Securing…</string>
+    <string name="listen_together_chat_status_connecting" translatable="false">Reconnecting…</string>
+    <string name="listen_together_chat_status_key_error" translatable="false">Key error</string>
+    <string name="listen_together_chat_status_disconnected" translatable="false">Offline</string>
+    <string name="listen_together_chat_empty_title" translatable="false">Say hello to the party</string>
+    <string name="listen_together_chat_empty_subtitle" translatable="false">Messages are encrypted on your device before leaving it and vanish when the party ends.</string>
+    <string name="listen_together_chat_placeholder" translatable="false">Message the party…</string>
+    <string name="listen_together_chat_placeholder_securing" translatable="false">Exchanging encryption keys…</string>
+    <string name="listen_together_chat_placeholder_reconnecting" translatable="false">Reconnecting to party…</string>
+    <string name="listen_together_chat_placeholder_error" translatable="false">Encryption unavailable · Tap Retry</string>
+    <string name="listen_together_chat_retry" translatable="false">Retry Encryption</string>
+    <string name="listen_together_chat_send" translatable="false">Send message</string>
+    <string name="listen_together_chat_expand" translatable="false">Open full chat</string>
+    <string name="listen_together_chat_unread" translatable="false">%1$d new</string>
+    <string name="listen_together_chat_new_messages" translatable="false">New messages</string>
+    <string name="listen_together_chat_key_warning" translatable="false">A listener’s encryption key changed mid-party. Verify the session safety code before sharing anything sensitive.</string>
+    <string name="listen_together_chat_security_title" translatable="false">End-to-end encryption</string>
+    <string name="listen_together_chat_security_body" translatable="false">Messages are encrypted client-side with AES-256-GCM using ephemeral X25519 key exchange and signed with Ed25519. Group keys rotate automatically when members join or leave, and no plaintext or keys are stored on the server.\n\nSecurity notes: Session keys use trust-on-first-use without external identity certificates, and messages within the same membership epoch share the epoch key rather than per-message ratcheting.</string>
+    <string name="listen_together_chat_safety_code" translatable="false">Session safety code · Epoch %1$d</string>
+    <string name="listen_together_chat_copy_safety_code" translatable="false">Copy code</string>
+    <string name="listen_together_chat_char_limit" translatable="false">%1$d / %2$d</string>
+    <!-- Listen Together Chat Notifications -->
+    <string name="listen_together_chat_notif_channel_name" translatable="false">Party chat messages</string>
+    <string name="listen_together_chat_notif_channel_desc" translatable="false">Encrypted Listen Together chat messages decrypted locally on your device</string>
+    <string name="listen_together_chat_notif_section" translatable="false">Chat notifications</string>
+    <string name="listen_together_chat_notif_enabled" translatable="false">Party chat notifications</string>
+    <string name="listen_together_chat_notif_enabled_subtitle" translatable="false">Show heads-up alerts for incoming encrypted messages when away from chat</string>
+    <string name="listen_together_chat_notif_previews" translatable="false">Message previews</string>
+    <string name="listen_together_chat_notif_previews_subtitle" translatable="false">Show decrypted message text in banners and unlocked notifications. Lock screen always hides previews.</string>
+    <string name="listen_together_chat_notif_sound_settings" translatable="false">Sound &amp; vibration</string>
+    <string name="listen_together_chat_notif_sound_settings_subtitle" translatable="false">Managed in Android notification channel settings</string>
+    <string name="listen_together_chat_notif_footer" translatable="false">Notifications are created on your device only after local decryption. In the background, messages arrive only while your party connection stays active.</string>
+    <string name="listen_together_chat_notif_permission_needed" translatable="false">Allow notifications in Android settings to receive system alerts when Mixify is backgrounded.</string>
+    <string name="listen_together_chat_notif_title" translatable="false">Party chat</string>
+    <string name="listen_together_chat_notif_sender_title" translatable="false">%1$s · Party chat</string>
+    <string name="listen_together_chat_notif_hidden_preview" translatable="false">New encrypted message</string>
+    <string name="listen_together_chat_notif_hidden_preview_count" translatable="false">%1$d new encrypted messages</string>
+    <string name="listen_together_chat_notif_public_title" translatable="false">Listen Together</string>
+    <string name="listen_together_chat_notif_public_body" translatable="false">New encrypted party message</string>
+    <string name="listen_together_chat_notif_public_body_count" translatable="false">%1$d new encrypted party messages</string>
+    <string name="listen_together_chat_banner_open" translatable="false">Open chat</string>
+    <string name="replay_year_open">Open your Replay %1$s</string>
+    <string name="replay_year_building">Building your Mixify year…</string>
+    <string name="replay_year_opener_start">Your</string>
+    <string name="replay_year_opener_end">in Mixify</string>
+    <string name="replay_year_opener_detail">Let’s look back at what you played.</string>
+    <string name="replay_year_minutes_start">This year you listened for</string>
+    <plurals name="replay_year_minutes_word"><item quantity="one">minute</item><item quantity="other">minutes</item></plurals>
+    <string name="replay_year_minutes_days_start">That’s</string>
+    <string name="replay_year_minutes_days_value">%1$s days</string>
+    <string name="replay_year_minutes_hours_value">%1$s hours</string>
+    <string name="replay_year_minutes_days_end">of music.</string>
+    <string name="replay_year_busiest_start">Your biggest day was</string>
+    <string name="replay_year_busiest_minutes">%1$s minutes of music in one day</string>
+    <string name="replay_year_busiest_song">Mostly %1$s</string>
+    <string name="replay_year_clock_start">You came alive around</string>
+    <string name="replay_year_night_owl">Night Owl</string>
+    <string name="replay_year_night_owl_detail">So much of your listening happened after 10 pm.</string>
+    <string name="replay_year_early_bird">Early Riser</string>
+    <string name="replay_year_early_bird_detail">Your days started with music before 10 am.</string>
+    <string name="replay_year_golden_hour">Golden Hour</string>
+    <string name="replay_year_golden_hour_detail">Evenings were when the music came out.</string>
+    <string name="replay_year_daytime">Daytime Drifter</string>
+    <string name="replay_year_daytime_detail">You kept the music going through the day.</string>
+    <string name="replay_year_all_day">Around the Clock</string>
+    <string name="replay_year_all_day_detail">Morning, noon or night, something was playing.</string>
+    <string name="replay_year_genres_start">Your sound this year</string>
+    <string name="replay_year_artist_start">Your top artist this year was…</string>
+    <string name="replay_year_minutes_together">%1$s minutes together</string>
+    <string name="replay_year_top_artists">Your top artists</string>
+    <string name="replay_year_song_start">And your song of the year…</string>
+    <plurals name="replay_year_played_times"><item quantity="one">Played %1$s time</item><item quantity="other">Played %1$s times</item></plurals>
+    <string name="replay_year_top_songs">The rest of your top songs</string>
+    <string name="replay_year_albums">Albums you lived in</string>
+    <string name="replay_year_months">Your year, month by month</string>
+    <string name="replay_year_discovery_start">This year you explored</string>
+    <plurals name="replay_year_songs_word"><item quantity="one">song</item><item quantity="other">songs</item></plurals>
+    <plurals name="replay_year_artists_word"><item quantity="one">artist</item><item quantity="other">artists</item></plurals>
+    <plurals name="replay_year_albums_word"><item quantity="one">album</item><item quantity="other">albums</item></plurals>
+    <string name="replay_year_summary_title">Your %1$s</string>
+    <string name="replay_year_summary_artists">Top artists</string>
+    <string name="replay_year_summary_songs">Top songs</string>
+    <string name="replay_year_summary_minutes">Minutes listened</string>
+    <string name="replay_year_mute">Mute the story</string>
+    <string name="replay_year_unmute">Unmute the story</string>
+    <string name="replay_year_share">Share your Mixify Replay</string>
+    <string name="content_preferences" translatable="false">Content Preferences</string>
+    <string name="customize_home" translatable="false">Customize Home</string>
+    <string name="customize_home_subtitle" translatable="false">Show, hide and reorder sections</string>
+    <string name="speed_dial" translatable="false">Speed dial</string>
+    <string name="speed_dial_subtitle" translatable="false">Show a 3-row quick-play grid at the top of Home</string>
+    <string name="replace_music_videos" translatable="false">Replace music videos with tracks</string>
+    <string name="replace_music_videos_subtitle" translatable="false">Play the audio track instead of the video</string>
+    <string name="hide_recents" translatable="false">Hide Recents</string>
+    <string name="hide_videos_from_home" translatable="false">Hide videos from Home</string>
+    <string name="hide_top_picks" translatable="false">Hide Top Picks for You</string>
+    <string name="hide_find_your_mood" translatable="false">Hide Find Your Mood</string>
+    <string name="hide_category_chips" translatable="false">Hide Category Chips</string>
+    <string name="square_video_thumbnails" translatable="false">Square video thumbnails</string>
+    <string name="square_video_thumbnails_subtitle" translatable="false">Show Home music videos as squares</string>
+    <string name="home_section_top_picks" translatable="false">Top Picks for You</string>
+    <string name="home_section_recents" translatable="false">Recents</string>
+    <string name="home_section_albums_singles" translatable="false">Albums &amp; singles</string>
+    <string name="home_section_find_your_mood" translatable="false">Find Your Mood</string>
+    <string name="home_section_music_videos" translatable="false">Music videos</string>
+    <string name="home_section_trending" translatable="false">Trending</string>
+    <string name="home_section_new_music_videos" translatable="false">New music videos</string>
+    <string name="home_section_listen_again" translatable="false">Listen again</string>
 </resources>

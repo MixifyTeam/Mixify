@@ -33,6 +33,11 @@ val lastfmSecret: String = (
             ?: System.getenv("LASTFM_SECRET")
             ?: ""
         ).trim()
+val googleApiKey: String = (
+        localProps.getProperty("GOOGLE_API_KEY")
+            ?: System.getenv("GOOGLE_API_KEY")
+            ?: ""
+        ).trim()
 
 /*
  * Where Listen Together's party server lives. Not a credential — it is a public
@@ -69,19 +74,16 @@ val listenTogetherServer: String = (
  */
 
 val youtubeApiKey: String = (
-        localProps.getProperty("YOUTUBE_API_KEY")
-            ?: System.getenv("YOUTUBE_API_KEY")
-            ?: ""
-        ).trim()
+    localProps.getProperty("YOUTUBE_API_KEY")
+        ?: System.getenv("YOUTUBE_API_KEY")
+        ?: ""
+    ).trim()
 
 val liveCounterUrl: String = (
-        localProps.getProperty("LIVE_COUNTER_URL")
-            ?: System.getenv("LIVE_COUNTER_URL")
-            ?: ""
-        ).trim().trimEnd('/')
-
-fun buildConfigString(value: String): String =
-    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    localProps.getProperty("LIVE_COUNTER_URL")
+        ?: System.getenv("LIVE_COUNTER_URL")
+        ?: ""
+    ).trim().trimEnd('/')
 
 val betaSuffix = ""
 
@@ -103,17 +105,25 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "YOUTUBE_API_KEY", buildConfigString(youtubeApiKey))
-        buildConfigField("String", "LIVE_COUNTER_URL", buildConfigString(liveCounterUrl))
-
-
         // Last.fm credentials are supplied locally and never committed.
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GOOGLE_API_KEY", "\"${googleApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"${youtubeApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField(
             "String",
             "LISTEN_TOGETHER_SERVER",
             "\"${listenTogetherServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "LIVE_COUNTER_URL",
+            "\"${liveCounterUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField(
+            "String",
+            "ADDON_AUTH_URL",
+            "\"https://bitchord-auth.kushagrasingh.in\"",
         )
         // The TV APKs share a GitHub release with the phone ones and are told
         // apart by name (MixifyTV-v1.8.apk, MixifyTV-v1.8_x86_64.apk), so
@@ -122,11 +132,20 @@ android {
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"MixifyTV-\"")
     }
 
+    androidResources {
+        // Keep only languages the app actually provides translations for.
+        localeFilters += listOf(
+            "en", "de", "es", "fr", "he", "iw", "hi", "id", "in", "it",
+            "ja", "ko", "pl", "pt", "ru", "th", "tr", "vi", "zh",
+            "zh-rHK", "zh-rTW", "b+zh+Hant",
+        )
+    }
+
     splits {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            include("armeabi-v7a", "arm64-v8a")
             isUniversalApk = true
         }
     }
@@ -246,9 +265,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            // Compress .so libraries inside the APK.
+            useLegacyPackaging = true
+        }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            excludes += setOf(
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/*.version",
+                "META-INF/*.kotlin_module",
+                "DebugProbesKt.bin",
+                "kotlin/**",
+            )
+            pickFirsts += setOf("META-INF/LICENSE.md", "META-INF/LICENSE.txt", "META-INF/NOTICE.md")
         }
     }
     buildFeatures {
@@ -449,6 +479,9 @@ dependencies {
     // ---- SMB file shares: pure-Java SMB2/3 client (listing + streaming) ----
     implementation("com.hierynomus:smbj:0.15.0")
 
+    // ---- Listen Together E2EE chat cryptography ----
+    implementation("org.bouncycastle:bcprov-jdk18on:1.85")
+
     // ---- Automix: on-device beat/downbeat model (Beat This!, MIT-licensed) ----
     // The full android artifact, not onnxruntime-mobile: mobile only loads .ort
     // files, which would put an offline conversion step between the model and
@@ -521,5 +554,14 @@ val replacedByTv: Set<String> = fileTree(tvJava) { include("**/*.kt") }.files
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     exclude { el ->
         el.file.startsWith(phoneJava) && el.relativePath.pathString in replacedByTv
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("**/x86/**", "**/x86_64/**")
+    }
+    onVariants(selector().withBuildType("benchmark")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("**/x86/**", "**/x86_64/**")
     }
 }

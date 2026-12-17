@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import com.mixify.music.data.settings.AppSettings
 import com.mixify.music.data.settings.TvSettings
 import com.mixify.music.ui.MainViewModel
-import com.mixify.music.ui.tv.TvAppMark
 import com.mixify.music.ui.tv.audio.TvSpatialAudioEngine
 import com.mixify.music.ui.tv.components.TvButton
 import com.mixify.music.ui.tv.components.TvListRow
@@ -106,7 +105,7 @@ fun TvSetupScreen(
             SetupStep.Welcome -> TvSetupPage(
                 title = "Welcome to Mixify",
                 message = "Your music, made for the big screen.",
-                hero = { TvAppMark(size = 106.dp) },
+                hero = { TvSetupIcon(size = 106.dp) },
             ) {
                 TvSetupButton("Continue", initialFocus = true) { step = SetupStep.SignIn }
                 TvSetupButton("Set Up Later") { finish() }
@@ -222,7 +221,7 @@ private fun TvSignInStep(viewModel: MainViewModel, onContinue: () -> Unit) {
         } else {
             "Bring your library, playlists and recommendations. You can also do this later in Settings."
         },
-        hero = { TvAppMark(size = 77.dp) },
+        hero = { TvSetupIcon(size = 77.dp) },
     ) {
         if (signedIn) {
             TvSetupButton("Continue", initialFocus = true, onClick = onContinue)
@@ -349,4 +348,13 @@ private fun TvThemeSwatch(
             color = if (focused || selected) TvGlass.TextPrimary else TvGlass.TextSecondary,
         )
     }
+}
+
+@Composable
+private fun TvSetupIcon(size: androidx.compose.ui.unit.Dp) {
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(com.mixify.music.R.drawable.ic_mixify_launcher_foreground),
+        contentDescription = "Mixify",
+        modifier = Modifier.size(size),
+    )
 }

@@ -15,9 +15,12 @@ import com.mixify.music.data.settings.SmartAnalysis
 import com.mixify.music.data.settings.MixBlend
 import com.mixify.music.data.settings.MixTransitionView
 import com.mixify.music.data.settings.TransitionWindow
+import com.mixify.music.data.stats.TrackHeatmapSnapshot
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * Everything the player takes from the application it is drawn in.
@@ -153,7 +156,15 @@ interface PlayerHost {
      */
     @Composable
     fun LyricsShareSheet(hazeState: HazeState, request: LyricsShareRequest, onDismiss: () -> Unit) = Unit
+
+    /**
+     * Reactive playback heatmap for [trackId] (5-second segments). Returns an
+     * empty stream on platforms without local heatmap storage.
+     */
+    fun observeTrackHeatmap(trackId: String, durationMs: Long): Flow<TrackHeatmapSnapshot> = emptyFlow()
 }
+
+private val DefaultTrueFlow = MutableStateFlow(true)
 
 private val NoCast = MutableStateFlow(CastUi())
 
@@ -276,6 +287,8 @@ interface PlayerSettingsSource {
     val syncedLyrics: StateFlow<Boolean>
     val translationLanguage: StateFlow<String>
     val versionAlignmentInProgress: StateFlow<Boolean>
+    val showPlaybackHeatmap: StateFlow<Boolean> get() = DefaultTrueFlow
+    val showJumpToMostReplayed: StateFlow<Boolean> get() = DefaultTrueFlow
 
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setLyricsOffsetMs(value: Int)
@@ -342,6 +355,7 @@ data class PartyUi(
     val members: List<PartyMember> = emptyList(),
     val you: PartyMember? = null,
     val code: String? = null,
+    val unreadChatCount: Int = 0,
 )
 
 sealed interface LyricsTranslationResult {

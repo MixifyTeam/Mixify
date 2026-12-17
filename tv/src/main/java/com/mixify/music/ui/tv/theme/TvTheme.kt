@@ -73,6 +73,9 @@ data class TvColorPalette(
     val canvasBottom: Color = Color(0xFF101012),
     // Whether the canvas picks up a tint from the playing song's artwork
     val tintsCanvas: Boolean = true,
+    // Primary UI accent for active navigation pills, progress bars and subtle focus highlights
+    val themeAccent: Color = Color(0xFFE5E5EA),
+    val profileBadgeColor: Color = Color(0xFFFA2D48),
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -114,6 +117,11 @@ val TvDarkPalette = TvColorPalette(
     ),
 
     isDark = true,
+    canvasTop = Color(0xFF1C1D22),
+    canvasBottom = Color(0xFF09090C),
+    tintsCanvas = true,
+    themeAccent = Color(0xFF5AC8FA),
+    profileBadgeColor = Color(0xFFFA2D48),
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -158,6 +166,8 @@ val TvOledPalette = TvColorPalette(
     canvasTop = Color(0xFF000000),
     canvasBottom = Color(0xFF000000),
     tintsCanvas = false,
+    themeAccent = Color(0xFFE5E5EA),
+    profileBadgeColor = Color(0xFF2C2C2E),
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -201,6 +211,9 @@ val TvMidnightPalette = TvColorPalette(
     isDark = true,
     canvasTop = Color(0xFF18213A),
     canvasBottom = Color(0xFF070A12),
+    tintsCanvas = false,
+    themeAccent = Color(0xFF4D94FF),
+    profileBadgeColor = Color(0xFF0A84FF),
 )
 
 
@@ -464,14 +477,16 @@ fun createTvTypography(palette: TvColorPalette): Typography = Typography(
 )
 
 object TvDimensions {
-    val SafeMarginHorizontal = 38.dp
-    val SafeMarginVertical = 22.dp
-    val CardSpacing = 16.dp
-    val ShelfSpacing = 24.dp
-    val TopNavBarHeight = 51.dp
+    val SafeMarginHorizontal = 24.dp
+    val SafeMarginVertical = 18.dp
+    val CardSpacing = 12.dp
+    val ShelfSpacing = 18.dp
+    val TopNavBarHeight = 56.dp
+    val SidebarWidth = 168.dp
+    val BottomPlayerHeight = 68.dp
 
-    /** Where scrolling content starts so its first row clears the floating tab bar. */
-    val ContentTop = 69.dp
+    /** Top padding for scrollable pages inside the main content pane. */
+    val ContentTop = 4.dp
 
     val NavigationRailWidth = 61.dp
     val NavigationRailExpandedWidth = 176.dp
@@ -526,6 +541,13 @@ object TvType {
 
 val LocalTvFontFamily = compositionLocalOf { TvSFProDisplay }
 
+/**
+ * Dynamic theme accent color provided by [MixifyTvTheme] / [TvApp] so every
+ * active pill, subtle focus highlight, and progress bar responds dynamically to
+ * the selected theme (and artwork tint when Artwork theme is active).
+ */
+val LocalTvAccentColor = compositionLocalOf { TvDarkPalette.themeAccent }
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Theme wrapper — reacts directly to TvSettings.tvTheme
 // ─────────────────────────────────────────────────────────────────────────────
@@ -571,6 +593,7 @@ fun MixifyTvTheme(
 
     CompositionLocalProvider(
         LocalTvColors provides palette,
+        LocalTvAccentColor provides palette.themeAccent,
         LocalTvFontFamily provides TvSFProDisplay,
         LocalDensity provides scaledDensity,
     ) {

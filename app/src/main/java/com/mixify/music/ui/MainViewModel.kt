@@ -170,6 +170,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val topPicksLoading: StateFlow<Boolean> = _topPicksLoading.asStateFlow()
     private var topPicksJob: Job? = null
 
+    private val _localSpeedDialItems = MutableStateFlow<List<ShelfItem>>(emptyList())
+    val localSpeedDialItems: StateFlow<List<ShelfItem>> = _localSpeedDialItems.asStateFlow()
+
     private val _explore = MutableStateFlow<UiState<List<MoodGenreSection>>>(UiState.Loading)
     val explore: StateFlow<UiState<List<MoodGenreSection>>> = _explore.asStateFlow()
 
@@ -680,11 +683,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     /** Every rating known for this account: the library's, then this session's. */
     val likeStatuses: StateFlow<Map<String, LikeStatus>> =
-        combine(_library, LikeState.overrides) { library, overrides ->
+        combine(_library, LikeState.overrides, com.mixify.music.data.LocalLikedStore.likedVideoIds) { library, overrides, localLiked ->
             val liked = (library as? UiState.Success)?.data?.likedSongs
                 ?.associate { it.videoId to LikeStatus.LIKE }
                 .orEmpty()
-            liked + overrides
+            val local = localLiked.associateWith { LikeStatus.LIKE }
+            liked + local + overrides
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     fun likeStatusOf(videoId: String): LikeStatus =
@@ -698,11 +702,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * on a round trip before the heart fills reads as the tap not having
      * registered, and people tap again.
      */
-    fun setLike(videoId: String, status: LikeStatus) {
-        if (!requireSignIn()) return
+    fun setLike(videoId: String, status: LikeStatus, song: Song? = null) {
         val previous = likeStatusOf(videoId)
         if (previous == status) return
         LikeState.set(videoId, status)
+        if (!_signedIn.value) {
+            if (status == LikeStatus.LIKE) {
+                song?.let { com.mixify.music.data.LocalLikedStore.add(it) }
+            } else {
+                com.mixify.music.data.LocalLikedStore.remove(videoId)
+                dropFromLikedLists(videoId)
+            }
+            return
+        }
         viewModelScope.launch {
             YtMusicRepository.rate(videoId, status).fold(
                 onSuccess = {
@@ -770,7 +782,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _detailStack.value = _detailStack.value.map { page ->
             val songs = (page.songs as? UiState.Success)?.data
-            if (page.browseId != YtMusicRepository.LIKED_MUSIC || songs == null) {
+            if ((page.browseId != YtMusicRepository.LIKED_MUSIC && page.browseId != com.mixify.music.data.LocalLikedStore.BROWSE_ID) || songs == null) {
                 page
             } else {
                 page.copy(songs = UiState.Success(songs.filterNot { it.videoId == videoId }))
@@ -778,10 +790,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun dropFromLiked(videoId: String) = dropFromLikedLists(videoId)
+
     /** The heart: liked becomes neutral, anything else becomes liked. */
-    fun toggleLike(videoId: String) = setLike(
+    fun toggleLike(videoId: String, song: Song? = null) = setLike(
         videoId,
         if (likeStatusOf(videoId) == LikeStatus.LIKE) LikeStatus.INDIFFERENT else LikeStatus.LIKE,
+        song,
     )
 
     /** As [toggleLike], for the thumb-down. */
@@ -906,7 +921,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadSongMenu(videoId: String?) {
         songMenuJob?.cancel()
         _songMenu.value = null
-        if (videoId == null || !_signedIn.value) return
+        if (videoId == null) return
         songMenuJob = viewModelScope.launch {
             val menu = YtMusicRepository.songMenu(videoId).getOrNull() ?: return@launch
             _songMenu.value = menu
@@ -1493,6 +1508,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            com.mixify.music.data.LocalLikedStore.songs.drop(1).collect {
+                if (_detailStack.value.any { page -> page.browseId == com.mixify.music.data.LocalLikedStore.BROWSE_ID }) {
+                    reloadLocalDetail(com.mixify.music.data.LocalLikedStore.BROWSE_ID)
+                }
+            }
+        }
+        viewModelScope.launch {
             AppSettings.webdavUrl.drop(1).collect {
                 reloadRemoteDetail(com.mixify.music.data.webdav.WebDavConfig.BROWSE_ID)
             }
@@ -1531,6 +1553,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onHomeShown() {
         if (!homeStale) return
         homeStale = false
+        loadLocalSpeedDialItems()
         // A first load already in flight will pick the new play up by itself.
         if (_home.value is UiState.Success) refreshHomeRecents()
     }
@@ -1712,6 +1735,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // one at the tail.
         _homePendingShelves.value = 1 + YtMusicRepository.HOME_SUPPLEMENT_BROWSE_IDS.size
         loadTopPicks(identity, rebuild = false)
+        loadLocalSpeedDialItems()
         viewModelScope.launch {
             launch {
                 try {
@@ -1846,6 +1870,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
+    private fun loadLocalSpeedDialItems() {
+        viewModelScope.launch {
+            val songs = runCatching {
+                ListeningStats.summary(ReplayPeriod.THIS_MONTH).songs
+                    .ifEmpty { ListeningStats.summary(ReplayPeriod.ALL_TIME).songs }
+            }.getOrDefault(emptyList())
+            _localSpeedDialItems.value = songs.take(18).map { ranked ->
+                ShelfItem(
+                    title = ranked.song.title,
+                    subtitle = ranked.song.artist,
+                    thumbnailUrl = ranked.song.thumbnailUrl,
+                    videoId = ranked.song.videoId,
+                    browseId = null,
+                    isVideo = ranked.song.isVideo,
+                )
+            }
+        }
+    }
+
     /**
      * One of the parallel first-page requests has finished. Ignored once a newer
      * load has taken over, which has already reset the count for its own fan-out.
@@ -1877,6 +1920,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Refreshes the core feed without blanking the current Play page first. */
     private suspend fun refreshHome(identity: String?) = coroutineScope {
+        loadLocalSpeedDialItems()
         val recent = if (_signedIn.value) async { YtMusicRepository.homeRecentlyPlayed() } else null
         // Top Picks keeps to its hour; a pull refreshes the feed, not the
         // picks, unless the hour has already turned over.
@@ -2651,7 +2695,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?.let { BrowseType.ALBUM }
                     ?: BrowseType.PLAYLIST
             browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
-            browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
+            browseId.startsWith(OfflinePlaylists.PREFIX) || browseId == com.mixify.music.data.LocalLikedStore.BROWSE_ID -> BrowseType.PLAYLIST
             browseId.startsWith("UC") -> BrowseType.ARTIST
             browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") -> BrowseType.ALBUM
             browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseType.PLAYLIST
@@ -2776,6 +2820,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 name = localPlaylist.title
                 credit = getApplication<Application>().getString(R.string.local_playlist_subtitle, localPlaylist.songs.size)
                 artwork = localPlaylist.songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
+            }
+            if (browseId == com.mixify.music.data.LocalLikedStore.BROWSE_ID) {
+                name = getApplication<Application>().getString(R.string.auto_liked)
+                val songs = com.mixify.music.data.LocalLikedStore.songs.value
+                credit = getApplication<Application>().getString(R.string.local_playlist_subtitle, songs.size)
+                artwork = songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
             }
             // Named by the store rather than by whatever opened it, which
             // may be a "Playing from" label from before a rename.
@@ -3020,6 +3070,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         com.mixify.music.data.spotify.LocalPlaylistStore.getPlaylist(browseId)?.let { playlist ->
             return nonEmpty(playlist.songs) { text(R.string.spotify_import_empty_playlist) }
+        }
+        if (com.mixify.music.data.LocalLikedStore.isLikedPage(browseId)) {
+            return nonEmpty(com.mixify.music.data.LocalLikedStore.songs.value) { text(R.string.offline_liked_empty) }
         }
         remoteLibrary(browseId)?.let { return remoteSongsState(it) }
         LocalGroups.folderOf(browseId)?.let { folderId ->

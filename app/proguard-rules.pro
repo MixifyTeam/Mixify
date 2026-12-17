@@ -88,3 +88,17 @@
 -dontwarn org.conscrypt.**
 -dontwarn com.android.org.conscrypt.**
 -dontwarn io.github.muntashirakon.adb.**
+
+# ---- Media3 / ExoPlayer, networking, and Mixify playback/sources ----
+# Kept whole so safe R8 shrinking (proguard-android.txt) never strips
+# Media3 extractors/renderers, stream decryptors, range-request DataSources,
+# Bluetooth codec reflection (BluetoothAudioTracker), or InnerTube/source modules.
+-keep class androidx.media3.** { *; }
+-keep class okhttp3.** { *; }
+-keep class okio.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-keep class com.mixify.music.playback.** { *; }
+-keep class com.mixify.music.data.innertube.** { *; }
+-keep class com.mixify.music.data.sources.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class androidx.mediarouter.** { *; }

@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +60,9 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import com.mixify.music.data.model.artworkAt
+import com.mixify.music.ui.tv.theme.LocalTvAccentColor
 import com.mixify.music.ui.tv.theme.TvGlass
+import com.mixify.music.ui.tv.theme.TvThemeColors
 import com.mixify.music.ui.tv.theme.TvType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -135,9 +140,216 @@ private fun sampleDominantColor(bitmap: Bitmap): Color {
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
+/**
+ * Brightens an extracted artwork color into a soft, readable accent for dark
+ * TV surfaces without turning it into harsh neon.
+ */
+fun softenAccentFromArtwork(color: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(
+        android.graphics.Color.argb(
+            255,
+            (color.red * 255f).toInt(),
+            (color.green * 255f).toInt(),
+            (color.blue * 255f).toInt(),
+        ),
+        hsv,
+    )
+    hsv[1] = hsv[1].coerceIn(0.32f, 0.65f)
+    hsv[2] = hsv[2].coerceIn(0.76f, 0.92f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Cards
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Home media card matching the redesigned Mixify TV home screen:
+ * rounded square artwork with a subtle, faded focus highlight and bottom-right
+ * play/playing badge, followed by clean title and artist text below.
+ * Never renders any progress bar under the card.
+ */
+@Composable
+fun TvHomeMediaCard(
+    title: String,
+    subtitle: String?,
+    artworkUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 138.dp,
+    aspectRatio: Float = 1.0f,
+    isPlaying: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val palette = TvThemeColors.current
+    val accent = LocalTvAccentColor.current
+    val shape = RoundedCornerShape(14.dp)
+
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) accent.copy(alpha = 0.72f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "homeCardFocusBorder",
+    )
+    val highlightOverlay by animateColorAsState(
+        targetValue = if (focused) Color.White.copy(alpha = 0.06f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "homeCardFocusOverlay",
+    )
+
+    Column(modifier = modifier.width(cardWidth)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(aspectRatio)
+                .tvLift(interaction, shape, focusedScale = 1.045f, elevation = 8.dp)
+                .tvClick(interaction, onLongClick = onLongClick, onClick = onClick)
+                .border(width = 1.5.dp, color = borderColor, shape = shape),
+        ) {
+            TvArtwork(
+                url = artworkUrl,
+                shape = shape,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (highlightOverlay != Color.Transparent) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(highlightOverlay),
+                )
+            }
+            if (focused || isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isPlaying) {
+                        TvMiniEqualizer(isPlaying = true, barColor = Color.White, maxHeight = 10.dp)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = title,
+            style = TvType.CardTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.W600),
+            color = if (isPlaying) accent else palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = TvType.Caption.copy(fontSize = 11.5.sp),
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Compact horizontal card for the Recently Played shelf: thumbnail on the left,
+ * title and artist on the right, subtle faded focus highlight.
+ */
+@Composable
+fun TvCompactRecentCard(
+    title: String,
+    subtitle: String?,
+    artworkUrl: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    cardWidth: Dp = 192.dp,
+    isPlaying: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val palette = TvThemeColors.current
+    val accent = LocalTvAccentColor.current
+    val shape = RoundedCornerShape(10.dp)
+
+    val containerColor by animateColorAsState(
+        targetValue = if (focused) palette.surfaceFocused.copy(alpha = 0.88f) else palette.surface.copy(alpha = 0.78f),
+        animationSpec = tween(160),
+        label = "recentCardBg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) accent.copy(alpha = 0.60f) else palette.borderSubtle.copy(alpha = 0.45f),
+        animationSpec = tween(160),
+        label = "recentCardBorder",
+    )
+
+    Row(
+        modifier = modifier
+            .width(cardWidth)
+            .height(54.dp)
+            .tvLift(interaction, shape, focusedScale = 1.035f, elevation = 6.dp)
+            .tvClick(interaction, onLongClick = onLongClick, onClick = onClick)
+            .background(containerColor)
+            .border(width = 1.dp, color = borderColor, shape = shape)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(modifier = Modifier.size(42.dp)) {
+            TvArtwork(
+                url = artworkUrl,
+                px = 200,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.50f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TvMiniEqualizer(isPlaying = true, barColor = Color.White, maxHeight = 10.dp)
+                }
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = title,
+                style = TvType.CardTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.W600),
+                color = if (isPlaying) accent else palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = TvType.Caption.copy(fontSize = 11.sp),
+                    color = palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
 
 /**
  * The Apple Music "Top Picks" card: artwork over a footer tinted from it, title

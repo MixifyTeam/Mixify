@@ -40,6 +40,7 @@ import com.mixify.music.data.settings.SearchHistory
 import com.mixify.music.data.sources.SourceRegistry
 import com.mixify.music.data.stats.ArtistFacts
 import com.mixify.music.data.stats.ListeningStats
+import com.mixify.music.data.stats.PlaybackHeatmapStore
 import com.mixify.music.download.Downloads
 import com.mixify.music.download.PlaylistSync
 import androidx.work.Configuration
@@ -151,6 +152,7 @@ class MixifyApplication : Application(), SingletonImageLoader.Factory, Configura
         // and the clock offset are not restored — both are re-established on
         // the next connect, which is the only way to be sure they are current.
         ListenTogether.init(this)
+        com.mixify.music.data.nearbyjam.NearbyJamService.init(this)
         SearchHistory.init(this)
         LastPlayed.init(this)
         BoundedContextPersistence.init(this)
@@ -168,6 +170,7 @@ class MixifyApplication : Application(), SingletonImageLoader.Factory, Configura
         // PlaybackService because the Replay page reads it from the UI side and
         // both live in this process — one owner, one directory.
         ListeningStats.init(this)
+        PlaybackHeatmapStore.init(filesDir)
         // After AppSettings, whose switch decides whether half of it runs.
         ArtistFacts.init(this)
         // One cache directory can only be opened once per process, and
@@ -201,6 +204,7 @@ class MixifyApplication : Application(), SingletonImageLoader.Factory, Configura
         backgroundInit.join()
         // The startup worker may have imported old playlists after settings initialized.
         com.mixify.music.data.spotify.LocalPlaylistStore.init(this)
+        com.mixify.music.data.LocalLikedStore.init(this)
     }
 
     /**

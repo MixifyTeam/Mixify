@@ -42,6 +42,11 @@ enum class SourceKind(
      */
     val worthPrefetching: Boolean = false,
     /**
+     * Whether matching against this source always requires a shared artist credit
+     * instead of allowing same-runtime different-credit matches.
+     */
+    val requiresSharedArtist: Boolean = false,
+    /**
      * Where this kind sits in the walk, low first.
      *
      * Separate from [ordinal] because two kinds share a position: an addon and
@@ -137,6 +142,28 @@ enum class SourceKind(
         rank = 2,
     ),
 
+    AUDIUS(
+        label = "Audius",
+        detail = "Decentralized music streaming platform with a vast library of independent artists.",
+        labels = listOf("Independent", "High Quality"),
+        needsServer = false,
+        canServeLossless = false,
+        worthPrefetching = false,
+        requiresSharedArtist = true,
+        rank = 3,
+    ),
+
+    JAMENDO(
+        label = "Jamendo",
+        detail = "Independent music community. Requires official client ID for streaming.",
+        labels = listOf("Independent", "Royalty Free"),
+        needsServer = true,
+        canServeLossless = false,
+        worthPrefetching = false,
+        requiresSharedArtist = true,
+        rank = 4,
+    ),
+
     /**
      * The source the app was built on, listed here so it always has a fixed
      * place: second, behind the module source. It cannot be removed — see
@@ -150,7 +177,7 @@ enum class SourceKind(
         labels = listOf("Lossy", "Full catalogue", "Radio"),
         needsServer = false,
         canServeLossless = false,
-        rank = 3,
+        rank = 5,
     ),
     ;
 

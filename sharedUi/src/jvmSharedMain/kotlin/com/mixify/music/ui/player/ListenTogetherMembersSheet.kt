@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Settings
@@ -74,7 +75,11 @@ internal fun ListenTogetherMembersSheet(
         }
 
         Spacer(Modifier.height(10.dp))
-        ManageRow(code = state.code, onClick = onManage)
+        ManageRow(
+            code = state.code,
+            unreadChatCount = state.unreadChatCount,
+            onClick = onManage,
+        )
     }
 }
 
@@ -143,9 +148,13 @@ private fun MemberDrawerRow(member: PartyMember, isYou: Boolean) {
     }
 }
 
-/** Drills into the full Listen Together settings page — party size, server, leaving. */
+/** Drills into the full Listen Together settings page — party size, server, leaving, chat. */
 @Composable
-private fun ManageRow(code: String?, onClick: () -> Unit) {
+private fun ManageRow(
+    code: String?,
+    unreadChatCount: Int,
+    onClick: () -> Unit,
+) {
     val haptics = rememberHaptics()
     Row(
         modifier = Modifier
@@ -195,6 +204,22 @@ private fun ManageRow(code: String?, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (unreadChatCount > 0) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.22f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = unreadChatCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
         }
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,

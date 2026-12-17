@@ -65,20 +65,21 @@ data class SaavnStream(val url: String, val kbps: Int?)
  */
 internal fun selectBestSaavnStream(decryptedUrl: String, supports320: Boolean): SaavnStream? {
     if (decryptedUrl.isBlank()) return null
+    val normalizedUrl = decryptedUrl.trim().replace(Regex("^http://", RegexOption.IGNORE_CASE), "https://")
     val rendition = Regex(
         "_(48|96|160|320)\\.(mp4|aac|mp3)(?=[?#]|$)",
         RegexOption.IGNORE_CASE,
-    ).find(decryptedUrl)
+    ).find(normalizedUrl)
         // An unrecognised URL must not be labelled 320 merely because the
         // catalogue says that rendition exists; no rewrite was actually made.
-        ?: return SaavnStream(decryptedUrl, null)
+        ?: return SaavnStream(normalizedUrl, null)
 
     val offered = rendition.groupValues[1].toInt()
-    if (!supports320) return SaavnStream(decryptedUrl, offered)
+    if (!supports320) return SaavnStream(normalizedUrl, offered)
 
     val extension = rendition.groupValues[2]
     return SaavnStream(
-        decryptedUrl.replaceRange(rendition.range, "_320.$extension"),
+        normalizedUrl.replaceRange(rendition.range, "_320.$extension"),
         320,
     )
 }
@@ -119,12 +120,13 @@ object JioSaavnService {
     private const val TAG = "Mixify"
     
     // https://www.jiosaavn.com/api.php
-    private val BASE_URL = String(Base64.decode("aHR0cHM6Ly93d3cuamlvc2Fhdm4uY29tL2FwaS5waHA=", Base64.DEFAULT), Charsets.UTF_8)
+    private val BASE_URL = String(java.util.Base64.getDecoder().decode("aHR0cHM6Ly93d3cuamlvc2Fhdm4uY29tL2FwaS5waHA="), Charsets.UTF_8)
 
-    private val json = Json {
+    internal val json = Json {
         isLenient = true
         ignoreUnknownKeys = true
         explicitNulls = false
+        coerceInputValues = true
     }
 
     // Note: Mixify uses OkHttp engine for ktor

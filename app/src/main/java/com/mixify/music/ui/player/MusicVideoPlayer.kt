@@ -181,9 +181,11 @@ object MusicVideoEngine {
 
     private val controllerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refresh()
+        override fun onPlaybackStateChanged(playbackState: Int) = refresh()
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _playing.value = isPlaying
             sync()
+            refresh()
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) = sync()
         override fun onPositionDiscontinuity(
@@ -333,6 +335,17 @@ object MusicVideoEngine {
         }
         if (song.videoId == loadedId) {
             startSync()
+            return
+        }
+        val audio = controller ?: return
+        if (com.mixify.music.playback.AudioCache.isOffline()) {
+            unload()
+            return
+        }
+        if (!audio.isPlaying && audio.playbackState != Player.STATE_READY) {
+            // Let audio resolve and buffer first instead of competing for
+            // InnerTubeX's cipher mutex during startup.
+            unload()
             return
         }
         load(song.videoId)

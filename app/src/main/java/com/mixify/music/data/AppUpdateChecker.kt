@@ -135,6 +135,19 @@ object AppUpdateChecker {
         val tag = release["tag_name"]?.jsonPrimitive?.contentOrNull ?: return null
         val url = release["html_url"]?.jsonPrimitive?.contentOrNull ?: return null
         val apkUrl = apkAssetUrl(release, apkPrefix, isDevOrDebug, supportedAbis)
+
+        // If the release already ships uploaded APK(s) but none belong to this app
+        // (e.g. a TV-only release when checked from the phone app, or vice versa),
+        // don't surface a misleading update prompt for another device's APK.
+        val hasUploadedApks = release["assets"]?.jsonArray
+            ?.mapNotNull { it as? JsonObject }
+            ?.any { asset ->
+                val name = asset["name"]?.jsonPrimitive?.contentOrNull ?: return@any false
+                val isUploaded = asset["state"]?.jsonPrimitive?.contentOrNull == "uploaded"
+                isUploaded && name.endsWith(".apk", ignoreCase = true)
+            } == true
+        if (hasUploadedApks && apkUrl == null) return null
+
         val notes = release["body"]?.jsonPrimitive?.contentOrNull
         val latest = tag.removePrefix("v")
 
@@ -152,8 +165,10 @@ object AppUpdateChecker {
      *     Mixify-v1.8.apk     Mixify-v1.8_arm64-v8a.apk     ...
      *     MixifyTV-v1.8.apk   MixifyTV-v1.8_arm64-v8a.apk   ...
      *
-     * so this app's APKs are the ones named with its own [apkPrefix] — "Mixify-"
-     * never matches a TV or Wear file. Universal builds (no `_ABI` suffix) are taken
+     * as well as Gradle's default `app-<flavor>-<abi>-release.apk` /
+     * `tv-<flavor>-<abi>-release.apk` output names if not renamed.
+     * "Mixify-" / "app-" never matches a TV or Wear file, and "MixifyTV-" /
+     * "tv-" never matches a phone or Wear file. Universal builds are taken
      * first; failing that, the split for this device's ABI.
      */
     internal fun apkAssetUrl(
@@ -162,6 +177,9 @@ object AppUpdateChecker {
         isDevOrDebug: Boolean = BuildConfig.APPLICATION_ID.contains("dev") || BuildConfig.DEBUG,
         supportedAbis: Array<String>? = runCatching { Build.SUPPORTED_ABIS }.getOrNull(),
     ): String? = runCatching {
+        val isTvTarget = apkPrefix.startsWith("MixifyTV-", ignoreCase = true)
+        val isWearTarget = apkPrefix.startsWith("MixifyWear-", ignoreCase = true)
+
         val apks = release["assets"]?.jsonArray
             ?.mapNotNull { it as? JsonObject }
             ?.mapNotNull { asset ->
@@ -170,24 +188,54 @@ object AppUpdateChecker {
                 val isUploaded = asset["state"]?.jsonPrimitive?.contentOrNull == "uploaded"
                 if (!isUploaded || !name.endsWith(".apk", ignoreCase = true)) return@mapNotNull null
 
-                // Exclude TV and Wear APKs from phone builds
-                val isTvOrWear = name.startsWith("MixifyTV-", ignoreCase = true) ||
-                    name.startsWith("MixifyWear-", ignoreCase = true)
-                if (isTvOrWear) return@mapNotNull null
+                val isTvApk = name.startsWith("MixifyTV-", ignoreCase = true) ||
+                    name.startsWith("tv-", ignoreCase = true) ||
+                    name.contains("-tv-", ignoreCase = true) ||
+                    name.contains("_tv_", ignoreCase = true)
+                val isWearApk = name.startsWith("MixifyWear-", ignoreCase = true) ||
+                    name.startsWith("wear-", ignoreCase = true) ||
+                    name.startsWith("wearos-", ignoreCase = true)
+                val isPhoneApk = name.startsWith("Mixify-", ignoreCase = true) ||
+                    name.startsWith("app-", ignoreCase = true)
+
+                if (!isTvTarget && isTvApk) return@mapNotNull null
+                if (!isWearTarget && isWearApk) return@mapNotNull null
+                if (isTvTarget && isPhoneApk && !isTvApk) return@mapNotNull null
 
                 // Exclude dev/debug APKs unless this build itself is dev/debug
                 val isDevOrDebugApk = name.contains("dev", ignoreCase = true) ||
                     name.contains("debug", ignoreCase = true)
                 if (isDevOrDebugApk && !isDevOrDebug) return@mapNotNull null
 
-                val ours = name.startsWith(apkPrefix, ignoreCase = true)
+                val ours = name.startsWith(apkPrefix, ignoreCase = true) ||
+                    (!isTvTarget && !isWearTarget && name.startsWith("app-", ignoreCase = true)) ||
+                    (isTvTarget && name.startsWith("tv-", ignoreCase = true))
                 if (ours) name.removeSuffix(".apk").removeSuffix(".APK") to url else null
             }
             .orEmpty()
 
-        apks.firstOrNull { (name, _) -> '_' !in name }?.second
+        val knownAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        fun isUniversalName(baseName: String): Boolean {
+            if (baseName.contains("-universal", ignoreCase = true) ||
+                baseName.contains("_universal", ignoreCase = true)
+            ) {
+                return true
+            }
+            return '_' !in baseName && knownAbis.none { abi -> baseName.contains(abi, ignoreCase = true) }
+        }
+        fun matchesAbi(baseName: String, abi: String): Boolean =
+            baseName.endsWith("_$abi", ignoreCase = true) ||
+                baseName.endsWith("-$abi", ignoreCase = true) ||
+                baseName.contains("_$abi-", ignoreCase = true) ||
+                baseName.contains("-$abi-", ignoreCase = true)
+
+        // Prefer assets explicitly matching apkPrefix first, then fallback Gradle names (`app-`/`tv-`).
+        val preferred = apks.filter { (name, _) -> name.startsWith(apkPrefix, ignoreCase = true) }
+        val ordered = preferred + apks.filterNot { (name, _) -> name.startsWith(apkPrefix, ignoreCase = true) }
+
+        ordered.firstOrNull { (name, _) -> isUniversalName(name) }?.second
             ?: supportedAbis?.firstNotNullOfOrNull { abi ->
-                apks.firstOrNull { (name, _) -> name.endsWith("_$abi") }?.second
+                ordered.firstOrNull { (name, _) -> matchesAbi(name, abi) }?.second
             }
     }.getOrNull()
 

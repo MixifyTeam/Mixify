@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.session.MediaController
@@ -55,7 +54,6 @@ import com.mixify.music.ui.tv.components.TvSegmented
 import com.mixify.music.ui.tv.components.TvShelf
 import com.mixify.music.ui.tv.components.TvShelfTitle
 import com.mixify.music.ui.tv.components.TvSongRow
-import com.mixify.music.ui.tv.components.TvTextField
 import com.mixify.music.ui.tv.dialogs.TvSongMenu
 import com.mixify.music.ui.tv.theme.TvDimensions
 import kotlinx.coroutines.launch
@@ -148,27 +146,14 @@ fun TvSearchScreen(
                 modifier = Modifier.padding(horizontal = TvDimensions.SafeMarginHorizontal),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TvTextField(
-                    value = query,
-                    onValueChange = viewModel::onQueryChange,
-                    placeholder = "Artists, Songs, Albums and More",
-                    leadingIcon = Icons.Rounded.Search,
-                    imeAction = ImeAction.Search,
-                    onImeAction = {
-                        keyboard?.hide()
-                        viewModel.submitSearch()
-                    },
-                    modifier = Modifier.widthIn(max = 576.dp),
-                )
                 if (resultsState != null) {
-                    Spacer(modifier = Modifier.height(14.dp))
                     TvSegmented(
                         options = SearchFilters.map { it.label },
                         selectedIndex = SearchFilters.indexOf(filter).coerceAtLeast(0),
                         onSelect = { viewModel.onFilterChange(SearchFilters[it]) },
                     )
+                    Spacer(modifier = Modifier.height(11.dp))
                 }
-                Spacer(modifier = Modifier.height(11.dp))
             }
         }
 

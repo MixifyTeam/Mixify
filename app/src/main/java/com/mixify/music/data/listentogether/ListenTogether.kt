@@ -1,10 +1,15 @@
 package com.mixify.music.data.listentogether
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.mixify.music.MixifyApplication
 import com.mixify.music.BuildConfig
 import com.mixify.music.data.DebugLog as Log
@@ -37,11 +42,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -256,6 +266,75 @@ object ListenTogether {
     private val _activity = MutableStateFlow<List<PartyActivity>>(emptyList())
     /** Last 100 actions for this app session only. */
     val activity: StateFlow<List<PartyActivity>> = _activity.asStateFlow()
+
+    private val _incomingChatNotifications = MutableSharedFlow<IncomingChatNotification>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    /** Emitted locally only after decryption succeeds for peer messages when chat is not visibly open. */
+    val incomingChatNotifications: SharedFlow<IncomingChatNotification> = _incomingChatNotifications.asSharedFlow()
+
+    private val chatSession = ListenTogetherChatSession(
+        sendFrame = ::send,
+        onIncomingNotification = { event ->
+            _incomingChatNotifications.tryEmit(event)
+            ListenTogetherChatNotifications.onIncomingMessage(
+                event = event,
+                partyState = _state.value,
+                isChatVisiblyOpen = isChatVisiblyOpen(),
+            )
+        },
+    )
+    /** Real-time ephemeral E2EE group chat state, isolated from playback sync. */
+    val chatState: StateFlow<ChatUiState> = chatSession.state
+
+    fun sendChatMessage(text: String): Boolean {
+        val result = chatSession.sendMessage(text)
+        result.onFailure { failure -> chatSession.setError(failure.message) }
+        return result.isSuccess
+    }
+
+    fun setChatPanelOpen(open: Boolean) {
+        chatSession.setPanelOpen(open)
+        ListenTogetherChatNotifications.onChatVisibilityChanged(chatSession.isChatVisiblyOpen())
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        ListenTogetherChatNotifications.setAppForeground(foreground)
+        chatSession.setAppForeground(foreground)
+        ListenTogetherChatNotifications.onChatVisibilityChanged(chatSession.isChatVisiblyOpen())
+    }
+
+    fun setChatObscured(obscured: Boolean) {
+        chatSession.setChatObscured(obscured)
+        ListenTogetherChatNotifications.onChatVisibilityChanged(chatSession.isChatVisiblyOpen())
+    }
+
+    fun isChatVisiblyOpen(): Boolean = chatSession.isChatVisiblyOpen()
+
+    fun clearChatError() {
+        chatSession.clearError()
+    }
+
+    fun retryChatEncryption() {
+        chatSession.retryEncryption()
+        if (_state.value.connection != Connection.LIVE || session == null) {
+            reconnectNow()
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun resetForTest() {
+        socketJob?.cancel()
+        socketJob = null
+        outgoingFrames?.close()
+        outgoingFrames = null
+        session = null
+        token = null
+        _state.value = State()
+        chatSession.reset()
+        ListenTogetherChatNotifications.onPartyEnded()
+    }
 
     /**
      * A server the user has pointed this install at instead of the built-in one.
@@ -657,6 +736,8 @@ object ListenTogether {
 
     @Volatile
     private var session: DefaultClientWebSocketSession? = null
+    @Volatile
+    private var outgoingFrames: Channel<JsonObject>? = null
     private var socketJob: Job? = null
 
     fun init(context: Context) {
@@ -689,6 +770,9 @@ object ListenTogether {
                             // A real network switch is worth one recheck, unless
                             // it would be skipped as idle anyway (#788).
                             val snapshot = _state.value
+                            if (snapshot.code != null && snapshot.connection != Connection.LIVE) {
+                                reconnectNow()
+                            }
                             if (!shouldSkipIdleProbe(
                                     screenActive = isScreenActive,
                                     connectionLive = snapshot.connection == Connection.LIVE,
@@ -700,6 +784,9 @@ object ListenTogether {
                             }
                         }
                         override fun onLost(network: Network) {
+                            if (_state.value.inParty) {
+                                Log.w(TAG, "Default network lost while in party=${_state.value.code}")
+                            }
                             _serverConnectionState.value = ServerConnectionState.Offline
                             _serverStatus.value = ServerStatus(Health.OFFLINE)
                         }
@@ -708,6 +795,21 @@ object ListenTogether {
                         // /healthz request. onAvailable covers a real network switch.
                     }
                 )
+            }
+        }
+
+        ListenTogetherChatNotifications.init(context)
+        val lifecycleObserver = object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = setAppForeground(true)
+            override fun onStop(owner: LifecycleOwner) = setAppForeground(false)
+        }
+        runCatching {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver)
+            } else {
+                Handler(Looper.getMainLooper()).post {
+                    runCatching { ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleObserver) }
+                }
             }
         }
 
@@ -780,6 +882,18 @@ object ListenTogether {
         connect()
     }
 
+    /**
+     * Immediately restarts the WebSocket connection loop when a new network
+     * becomes available while the party socket is disconnected or backing off.
+     */
+    fun reconnectNow() {
+        val code = _state.value.code ?: return
+        if (token == null) return
+        if (_state.value.connection == Connection.LIVE && session != null) return
+        Log.i(TAG, "Reconnecting party=$code socket immediately on network recovery")
+        connect()
+    }
+
     // ------------------------------------------------------------ joining --
 
     suspend fun createParty(nickname: String = nickname(), maxMembers: Int = 5): Result<String> = switchMutex.withLock {
@@ -841,7 +955,14 @@ object ListenTogether {
                 queue = membership.party.queue,
                 connection = Connection.CONNECTING,
             )
+            chatSession.onWelcome(
+                code = membership.code,
+                you = membership.you,
+                members = membership.party.members,
+                connection = Connection.CONNECTING,
+            )
         }
+        Log.i(TAG, "Created party code=${membership.code} on ${redact(serverBase)}")
         connect()
         return membership.code
     }
@@ -898,7 +1019,14 @@ object ListenTogether {
                 queue = membership.party.queue,
                 connection = Connection.CONNECTING,
             )
+            chatSession.onWelcome(
+                code = membership.code,
+                you = membership.you,
+                members = membership.party.members,
+                connection = Connection.CONNECTING,
+            )
         }
+        Log.i(TAG, "Joined party code=${membership.code} on ${redact(serverBase)}")
         connect()
         return membership.code
     }
@@ -1010,6 +1138,8 @@ object ListenTogether {
                 // Stop old socket
                 socketJob?.cancel()
                 socketJob = null
+                outgoingFrames?.close()
+                outgoingFrames = null
                 session = null
 
                 // Commit active party server authority
@@ -1025,6 +1155,8 @@ object ListenTogether {
                     .putString(KEY_TOKEN, membership.token)
                     .apply()
                 clock.reset()
+                chatSession.reset(keepPanelOpen = chatSession.state.value.isPanelOpen)
+                ListenTogetherChatNotifications.onPartyEnded()
                 _state.value = State(
                     code = membership.code,
                     you = membership.you,
@@ -1032,6 +1164,12 @@ object ListenTogether {
                     maxMembers = membership.party.maxMembers,
                     playback = membership.party.playback,
                     queue = membership.party.queue,
+                    connection = Connection.CONNECTING,
+                )
+                chatSession.onWelcome(
+                    code = membership.code,
+                    you = membership.you,
+                    members = membership.party.members,
                     connection = Connection.CONNECTING,
                 )
             }
@@ -1051,8 +1189,12 @@ object ListenTogether {
             val currentServer = activePartyServerBase ?: resolveHttpBase(effectiveIdleServerBase())
             socketJob?.cancel()
             socketJob = null
+            outgoingFrames?.close()
+            outgoingFrames = null
             session = null
             clock.reset()
+            chatSession.reset()
+            ListenTogetherChatNotifications.onPartyEnded()
             token = null
             activePartyServerBase = null
             prefs.edit().remove(KEY_CODE).remove(KEY_TOKEN).apply()
@@ -1120,6 +1262,7 @@ object ListenTogether {
         control("setHostOnlyControl") { put("enabled", enabled) }
 
     private fun control(action: String, body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) {
+        Log.d(TAG, "Sending party control action=$action party=${_state.value.code} socketLive=${session != null}")
         val frame = buildJsonObject {
             put("type", "control")
             put("action", action)
@@ -1129,10 +1272,18 @@ object ListenTogether {
     }
 
     private fun send(frame: JsonObject) {
+        val channel = outgoingFrames
+        if (channel != null) {
+            val sent = channel.trySend(frame)
+            if (sent.isFailure) {
+                Log.w(TAG, "frame not queued: type=${frame["type"]?.jsonPrimitive?.content}")
+            }
+            return
+        }
         val live = session ?: return
         scope.launch {
             runCatching { live.send(Frame.Text(frame.toString())) }
-                .onFailure { Log.w(TAG, "control not sent: ${redact(it.message)}") }
+                .onFailure { Log.w(TAG, "frame not sent: ${redact(it.message)}") }
         }
     }
 
@@ -1218,17 +1369,35 @@ object ListenTogether {
             val held = token ?: return
             try {
                 _state.update { it.copy(connection = Connection.CONNECTING) }
+                chatSession.onConnectionStateChanged(Connection.CONNECTING)
+                Log.i(TAG, "Connecting party WebSocket code=$code")
                 http.webSocket(
                     urlString = "${wsBase()}/ws/parties/$code",
                     request = { header("Authorization", "Bearer $held") },
                 ) {
+                    val outbound = Channel<JsonObject>(Channel.BUFFERED)
+                    outgoingFrames = outbound
                     session = this
                     backoffMs = 1_000L
+                    launch {
+                        for (queued in outbound) {
+                            runCatching { send(Frame.Text(queued.toString())) }
+                                .onFailure { Log.w(TAG, "frame not sent: ${redact(it.message)}") }
+                        }
+                    }
                     _state.update { it.copy(connection = Connection.LIVE, error = null) }
+                    chatSession.onConnectionStateChanged(Connection.LIVE)
+                    Log.i(TAG, "Party WebSocket LIVE code=$code")
                     launch { pingLoop() }
                     launch { reportLoop() }
-                    for (frame in incoming) {
-                        if (frame is Frame.Text) onFrame(frame.readText())
+                    launch { chatHandshakeWatchdogLoop() }
+                    try {
+                        for (frame in incoming) {
+                            if (frame is Frame.Text) onFrame(frame.readText())
+                        }
+                    } finally {
+                        outbound.close()
+                        if (outgoingFrames === outbound) outgoingFrames = null
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -1236,10 +1405,13 @@ object ListenTogether {
             } catch (failure: Exception) {
                 Log.w(TAG, "party socket dropped: ${redact(failure.message)}")
             } finally {
+                outgoingFrames?.close()
+                outgoingFrames = null
                 session = null
             }
             if (!currentScopeActive()) return
             _state.update { it.copy(connection = Connection.CONNECTING) }
+            chatSession.onConnectionStateChanged(Connection.CONNECTING)
             // The clock is not carried across a gap. Whatever the offset was
             // before the socket died, the only honest thing to say afterwards is
             // that it has not been measured since.
@@ -1248,7 +1420,9 @@ object ListenTogether {
             // Jittered, or every client that lost the socket in the same outage
             // retries at the same instants and a recovering server is hit by the
             // whole crowd at once.
-            delay(backoffMs / 2 + Random.nextLong(backoffMs + 1))
+            val waitMs = backoffMs / 2 + Random.nextLong(backoffMs + 1)
+            Log.d(TAG, "Party socket disconnected code=$code; retrying in ${waitMs}ms")
+            delay(waitMs)
             backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
         }
     }
@@ -1306,10 +1480,23 @@ object ListenTogether {
         }
     }
 
+    private suspend fun chatHandshakeWatchdogLoop() {
+        while (currentScopeActive()) {
+            delay(1_000L)
+            if (chatSession.needsHandshakeTick()) {
+                chatSession.onHandshakeTick()
+            }
+        }
+    }
+
     private fun onFrame(text: String) {
-        val received = clock.nowMs()
+        processFrame(text, clock.nowMs())
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun processFrame(text: String, received: Long) {
         val frame = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
-        when (frame["type"]?.jsonPrimitive?.content) {
+        when (val frameType = frame["type"]?.jsonPrimitive?.content) {
             "welcome" -> {
                 val party = frame["party"]?.let {
                     runCatching { json.decodeFromJsonElement(PartySnapshot.serializer(), it) }.getOrNull()
@@ -1317,6 +1504,12 @@ object ListenTogether {
                 val you = frame["you"]?.let {
                     runCatching { json.decodeFromJsonElement(PartyMember.serializer(), it) }.getOrNull()
                 }
+                Log.i(
+                    TAG,
+                    "Received welcome code=${party.code} members=${party.members.size} " +
+                        "track=${party.playback.track?.videoId} playing=${party.playback.isPlaying} " +
+                        "seq=${party.playback.seq} queue=${party.queue.items.size}",
+                )
                 _state.update { it.copy(
                     code = party.code,
                     you = you ?: it.you,
@@ -1331,12 +1524,24 @@ object ListenTogether {
                     connection = Connection.LIVE,
                     error = null,
                 ) }
+                chatSession.onWelcome(
+                    code = party.code,
+                    you = _state.value.you,
+                    members = party.members,
+                    connection = Connection.LIVE,
+                )
             }
 
             "pong" -> {
                 val sentAt = frame["clientMs"]?.jsonPrimitive?.content?.toLongOrNull() ?: return
                 val serverMs = frame["serverMs"]?.jsonPrimitive?.content?.toLongOrNull() ?: return
+                val wasSynced = clock.synced
                 clock.record(sentAt, serverMs, received)
+                if (!wasSynced && clock.synced) {
+                    Log.i(TAG, "Clock synced rtt=${clock.roundTripMs}ms")
+                } else {
+                    Log.d(TAG, "Clock pong rtt=${clock.roundTripMs}ms synced=${clock.synced}")
+                }
                 _state.update { it.copy(
                     clockSynced = clock.synced,
                     roundTripMs = clock.roundTripMs,
@@ -1351,6 +1556,11 @@ object ListenTogether {
                 // is the guard that keeps two simultaneous controllers from
                 // sending each other backwards.
                 if (playback.seq < _state.value.playback.seq) return
+                Log.d(
+                    TAG,
+                    "State frame seq=${playback.seq} track=${playback.track?.videoId} " +
+                        "playing=${playback.isPlaying} pos=${playback.positionMs}ms queueSeq=${playback.queueSeq}",
+                )
                 _state.update { it.copy(playback = playback) }
                 // The queue does not ride along with the state — only its
                 // sequence number does. Disagreeing with the copy held here
@@ -1367,6 +1577,7 @@ object ListenTogether {
                     runCatching { json.decodeFromJsonElement(PartyQueue.serializer(), it) }.getOrNull()
                 } ?: return
                 if (queue.seq < _state.value.queue.seq) return
+                Log.d(TAG, "Queue frame seq=${queue.seq} items=${queue.items.size}")
                 _state.update { it.copy(queue = queue) }
             }
 
@@ -1402,6 +1613,14 @@ object ListenTogether {
                             ?: current.you,
                     )
                 }
+                chatSession.onMembersChanged(members = members, you = _state.value.you)
+            }
+
+            ChatKeyAnnounceFrame.TYPE,
+            ChatKeyDistFrame.TYPE,
+            ChatKeyRequestFrame.TYPE,
+            ChatMessageWireFrame.TYPE -> {
+                chatSession.onFrame(frameType, frame)
             }
 
             "activity" -> {
@@ -1416,7 +1635,14 @@ object ListenTogether {
                 val reason = frame["error"]?.jsonPrimitive?.content
                 val message = frame["message"]?.jsonPrimitive?.content
                 Log.w(TAG, "party server refused a frame: $reason ${redact(message)}")
-                _state.update { it.copy(error = message) }
+                if (reason == "invalid_chat_frame" ||
+                    reason == "chat_payload_too_large" ||
+                    reason == "invalid_target"
+                ) {
+                    chatSession.setError(message ?: "Chat frame rejected by server.")
+                } else {
+                    _state.update { it.copy(error = message) }
+                }
                 // These two are terminal, and the reconnect loop cannot learn
                 // that on its own — it would keep dialling a party that no
                 // longer knows this device for as long as the app is open. The
@@ -1467,17 +1693,22 @@ object ListenTogether {
      */
     private fun identity(nickname: String = nickname()): Identity? {
         val store = MixifyApplication.authStore
-        if (!store.isSignedIn) return null
-        val account = store.activeSession ?: return null
-        val profile = account.profiles.firstOrNull { it.profileId == account.activeProfileId }
-            ?: account.profiles.firstOrNull()
+        val account = store.activeSession
+        val profile = account?.profiles?.firstOrNull { it.profileId == account.activeProfileId }
+            ?: account?.profiles?.firstOrNull()
         val name = nickname.trim().takeIf { it.isNotBlank() }
             ?: profile?.name?.takeIf { it.isNotBlank() }
-            ?: account.name.takeIf { it.isNotBlank() }
-            ?: account.email.substringBefore('@').takeIf { it.isNotBlank() }
-            ?: return null
+            ?: account?.name?.takeIf { it.isNotBlank() }
+            ?: account?.email?.substringBefore('@')?.takeIf { it.isNotBlank() }
+            ?: "Guest"
+        val uniqueId = if (account != null) {
+            sha256("${account.accountId}:${profile?.profileId.orEmpty()}").take(32)
+        } else {
+            // Not signed in — use a stable device-based ID.
+            sha256("guest:${deviceId()}").take(32)
+        }
         return Identity(
-            userId = sha256("${account.accountId}:${profile?.profileId.orEmpty()}").take(32),
+            userId = uniqueId,
             deviceId = deviceId(),
             name = name,
             avatar = profile?.avatar?.takeIf { it.startsWith("http") },

@@ -6,7 +6,6 @@ import android.os.Looper
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.MainThread
@@ -79,7 +78,7 @@ class PoTokenWebView private constructor(
         // so that we can run async functions and get back the result
         webView.addJavascriptInterface(this, JS_INTERFACE)
 
-        webView.webChromeClient = object : WebChromeClient() {
+        webView.webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 val msg = m.message()
                 // Log all console messages for debugging
@@ -113,7 +112,8 @@ class PoTokenWebView private constructor(
                         }
                     }
                 }
-                return super.onConsoleMessage(m)
+                // Recorded above for Copy Log; handled, so WebView does not echo it to logcat.
+                return true
             }
         }
 
@@ -376,7 +376,7 @@ class PoTokenWebView private constructor(
                     "User-Agent" to USER_AGENT,
                     "Accept" to "application/json",
                     "Content-Type" to "application/json+protobuf",
-                    "x-goog-api-key" to BuildConfig.YOUTUBE_API_KEY,
+                    "x-goog-api-key" to BuildConfig.GOOGLE_API_KEY,
                     "x-user-agent" to "grpc-web-javascript/0.1",
                 ).toHeaders())
                 .url(url)

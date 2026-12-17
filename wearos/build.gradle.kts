@@ -45,6 +45,10 @@ android {
         versionName = rootProject.extra["mixifyVersionName"] as String
     }
 
+    androidResources {
+        localeFilters += listOf("en")
+    }
+
     sourceSets {
         // The phone <-> watch protocol, shared with :app. See WearProtocol.
         getByName("main") { java.srcDir("protocol") }
@@ -118,6 +122,9 @@ android {
         resValues = true
     }
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "META-INF/*.version",
@@ -169,6 +176,9 @@ dependencies {
 
 // Export each built APK directory with its producer dependency to the phone project.
 androidComponents.onVariants { variant ->
+    if (variant.buildType == "release") {
+        variant.packaging.jniLibs.excludes.addAll("**/x86/**", "**/x86_64/**")
+    }
     extensions.extraProperties.set(
         "mixify.apkDirectory.${variant.name}",
         variant.artifacts.get(SingleArtifact.APK),

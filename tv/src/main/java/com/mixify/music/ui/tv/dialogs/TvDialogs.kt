@@ -1213,8 +1213,8 @@ fun TvAboutDialog(onDismiss: () -> Unit) {
     TvDialog(title = "Mixify", message = "Version ${BuildConfig.VERSION_NAME}", onDismissRequest = onDismiss) {
         TvAppMark(size = 77.dp, modifier = Modifier.padding(bottom = 21.dp))
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            TvListRow(title = "Kushagra Singh", value = "Creator", enabled = false, onClick = {})
-            TvListRow(title = "Nithyanantha", value = "TV App", enabled = false, onClick = {})
+            TvListRow(title = "[Priyanshu Sharma]", value = "Creator", enabled = false, onClick = {})
+            TvListRow(title = "[Priyanshu Sharma]", value = "TV App", enabled = false, onClick = {})
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(

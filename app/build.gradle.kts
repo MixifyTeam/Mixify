@@ -34,6 +34,13 @@ val lastfmSecret: String = (
         ?: System.getenv("LASTFM_SECRET")
         ?: ""
     ).trim()
+val googleApiKey: String = (
+    localProps.getProperty("GOOGLE_API_KEY")
+        ?: System.getenv("GOOGLE_API_KEY")
+        ?: localProps.getProperty("YOUTUBE_API_KEY")
+        ?: System.getenv("YOUTUBE_API_KEY")
+        ?: ""
+    ).trim()
 
 /*
  * Where Listen Together's party server lives. Not a credential — it is a public
@@ -59,12 +66,6 @@ val liveCounterUrl: String = (
         ?: ""
     ).trim().trimEnd('/')
 
-val youtubeApiKey: String = (
-    localProps.getProperty("YOUTUBE_API_KEY")
-        ?: System.getenv("YOUTUBE_API_KEY")
-        ?: ""
-    ).trim()
-
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["mixifyBetaSuffix"] as String
 
@@ -87,6 +88,7 @@ android {
         // Last.fm credentials are supplied locally and never committed.
         buildConfigField("String", "LASTFM_API_KEY", "\"${lastfmApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${lastfmSecret.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        buildConfigField("String", "GOOGLE_API_KEY", "\"${googleApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField(
             "String",
             "LISTEN_TOGETHER_SERVER",
@@ -99,20 +101,31 @@ android {
         )
         buildConfigField(
             "String",
-            "YOUTUBE_API_KEY",
-            "\"${youtubeApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+            "ADDON_AUTH_URL",
+            "\"https://bitchord-auth.kushagrasingh.in\"",
         )
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See
         // AppUpdateChecker.apkAssetUrl.
         buildConfigField("String", "UPDATE_APK_PREFIX", "\"Mixify-\"")
+        buildConfigField("boolean", "ENABLE_DIAGNOSTIC_LOGGING", "true")
+    }
+
+    androidResources {
+        // Keep only languages the app actually provides translations for,
+        // stripping 60+ unused AndroidX / Play Services locale strings.
+        localeFilters += listOf(
+            "en", "de", "es", "fr", "he", "iw", "hi", "id", "in", "it",
+            "ja", "ko", "pl", "pt", "ru", "th", "tr", "vi", "zh",
+            "zh-rHK", "zh-rTW", "b+zh+Hant",
+        )
     }
 
     splits {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86_64")
+            include("armeabi-v7a", "arm64-v8a")
             isUniversalApk = true
         }
     }
@@ -131,21 +144,6 @@ android {
     }
 
     // applicationId can only be overridden per flavor, not per build type, so a
-    // dev/prod dimension exists purely to let both sit installed side by side
-    // on the same device instead of the dev build overwriting the prod one.
-    flavorDimensions += "env"
-    productFlavors {
-        create("dev") {
-            dimension = "env"
-            applicationId = "com.mixify.app.dev"
-            resValue("string", "app_name", "Mixify Dev")
-        }
-        create("prod") {
-            dimension = "env"
-            // Matches defaultConfig — this is the package already shipped/installed.
-        }
-    }
-
     signingConfigs {
         // Both halves have to be there, not just the properties file: it *names*
         // the keystore rather than containing it, and both are gitignored
@@ -165,29 +163,39 @@ android {
         }
     }
 
+    // dev/prod dimension exists purely to let both sit installed side by side
+    // on the same device instead of the dev build overwriting the prod one.
+    flavorDimensions += "env"
+    productFlavors {
+        create("dev") {
+            dimension = "env"
+            applicationId = "com.mixify.app.dev"
+            resValue("string", "app_name", "Mixify Dev")
+        }
+        create("prod") {
+            dimension = "env"
+            // Matches defaultConfig — this is the package already shipped/installed.
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
+
     buildTypes {
         debug {
             if (betaSuffix.isNotEmpty()) versionNameSuffix = "-$betaSuffix"
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         release {
             // Carried here too — see [betaSuffix]. A sideloaded beta is a
             // release build, and it is the one that most needs the marker.
             if (betaSuffix.isNotEmpty()) versionNameSuffix = "-$betaSuffix"
             /*
-             * On for what it does to speed, not size. Compose is written to be
-             * run through R8 — without it every composable keeps the debug-era
-             * shape the compiler emits, and the whole UI runs measurably slower.
-             *
-             * Nothing is renamed (-dontobfuscate), and every library that reaches
-             * for classes by name — Rhino running YouTube's player JavaScript,
-             * NewPipe, InnerTubeX, QuickJS, SMBJ and BouncyCastle, ONNX's JNI,
-             * protobuf-lite, Ktor — is kept whole: see proguard-rules.pro. What R8
-             * is left to optimise is Compose, Media3, coroutines and our own
-             * code, which is where the time goes. Checked on a device through the
-             * `benchmark` build type below before it ships.
+             * Safe R8 shrinking + resource shrinking enabled with -dontobfuscate and
+             * explicit playback/network/source keep rules in proguard-rules.pro so
+             * stream decryption, range requests, and reflection remain intact.
              */
             isMinifyEnabled = true
             isShrinkResources = true
+            isDebuggable = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -216,9 +224,19 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     packaging {
+        jniLibs {
+            // Compress .so libraries (libonnxruntime.so, libffmpegJNI.so, etc.) inside the APK.
+            useLegacyPackaging = true
+        }
         resources {
             // SMBJ's BouncyCastle and jspecify both ship this descriptor.
-            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            excludes += setOf(
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/*.version",
+                "META-INF/*.kotlin_module",
+                "DebugProbesKt.bin",
+                "kotlin/**",
+            )
             // The three BouncyCastle jars (bcprov, bcutil, bcpkix) ship one licence between them.
             pickFirsts += setOf("META-INF/LICENSE.md", "META-INF/LICENSE.txt", "META-INF/NOTICE.md")
         }
@@ -439,6 +457,9 @@ dependencies {
     // Opens the watch app after an update, so its install prompt is on screen.
     implementation("androidx.wear:wear-remote-interactions:1.1.0")
 
+    // ---- Nearby Jam: device-to-device room discovery & invitation ----
+    implementation("com.google.android.gms:play-services-nearby:19.5.1")
+
     // ---- "Mixify for Wear OS": the first install onto a watch ----
     // Without the Play Store only ADB can install on a watch, so this phone is
     // the ADB client, over the watch's Wireless debugging — see WatchInstaller.
@@ -450,6 +471,7 @@ dependencies {
     }
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.85")
 
     testImplementation("junit:junit:4.13.2")
     // A real HTTP server for the addon tests. The addon protocol is entirely
@@ -536,6 +558,17 @@ abstract class BundleWearApk : DefaultTask() {
             }
         }
         out.resolve("MixifyWear.sha256").writeText(digest.digest().joinToString("") { "%02x".format(it) })
+    }
+}
+
+// Strip emulator x86/x86_64 native libs from release & benchmark universal APKs
+// while keeping debug builds emulator-friendly if needed.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("**/x86/**", "**/x86_64/**")
+    }
+    onVariants(selector().withBuildType("benchmark")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("**/x86/**", "**/x86_64/**")
     }
 }
 

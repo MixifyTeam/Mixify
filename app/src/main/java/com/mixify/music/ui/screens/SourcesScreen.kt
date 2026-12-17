@@ -136,6 +136,7 @@ fun SourcesScreen(
     val smbShare by AppSettings.smbShare.collectAsStateWithLifecycle()
     val smbUsername by AppSettings.smbUsername.collectAsStateWithLifecycle()
     val smbPassword by AppSettings.smbPassword.collectAsStateWithLifecycle()
+    val automaticFallbackEnabled by AppSettings.automaticFallbackEnabled.collectAsStateWithLifecycle()
 
     /** Last known reachability per source, filled in as the probes come back. */
     val health = remember { mutableStateMapOf<String, SourceHealth>() }
@@ -347,6 +348,43 @@ fun SourcesScreen(
             },
             onDisconnect = { AppSettings.clearSmb() },
         )
+
+        SettingsGroup(
+            header = "Smart Multi-Source Streaming",
+            footer = "Automatically falls back to secondary sources when the preferred source is unavailable or fails.",
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { AppSettings.setAutomaticFallbackEnabled(!automaticFallbackEnabled) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = SfIcons.GraphicEq,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Automatic Fallback",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Switch sources automatically on playback error",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IosSwitch(
+                    checked = automaticFallbackEnabled,
+                    onCheckedChange = { AppSettings.setAutomaticFallbackEnabled(it) }
+                )
+            }
+        }
 
         SettingsGroup(
             header = stringResource(R.string.source_matching),
@@ -789,7 +827,9 @@ private fun SourceRow(
                 SourceKind.ADDON -> SfIcons.Extension
                 SourceKind.CUSTOM_MODULE -> SfIcons.Extension
                 SourceKind.MODULE -> SfIcons.Extension
-                SourceKind.JIOSAAVN -> SfIcons.GraphicEq // or some other icon
+                SourceKind.JIOSAAVN -> SfIcons.GraphicEq
+                SourceKind.AUDIUS -> SfIcons.Cloud
+                SourceKind.JAMENDO -> SfIcons.Cloud
                 SourceKind.YOUTUBE -> SfIcons.PlayCircle
             },
             contentDescription = null,

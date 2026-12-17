@@ -1,14 +1,23 @@
 package com.mixify.music
 
+import com.mixify.music.data.MonotonicClock
 import com.mixify.music.data.NerdStats
+import com.mixify.music.data.jiosaavn.JioSaavnService
+import com.mixify.music.data.jiosaavn.RawSearchResponse
 import com.mixify.music.data.jiosaavn.RawSongItem
 import com.mixify.music.data.jiosaavn.prioritizeExplicit
 import com.mixify.music.data.jiosaavn.selectBestSaavnStream
 import com.mixify.music.data.model.Song
 import com.mixify.music.data.settings.AppSettings
+import com.mixify.music.data.sources.AudiusSource
 import com.mixify.music.data.sources.DeviceCodecs
+import com.mixify.music.data.sources.JamendoSource
+import com.mixify.music.data.sources.JioSaavnSource
 import com.mixify.music.data.sources.ModuleSource
 import com.mixify.music.data.sources.MusicSource
+import com.mixify.music.data.sources.ProviderException
+import com.mixify.music.data.sources.ProviderHealthMonitor
+import com.mixify.music.playback.PlaybackRecoveryPolicy
 import com.mixify.music.data.sources.SourceConfig
 import com.mixify.music.data.sources.SourceHealth
 import com.mixify.music.data.sources.SourceKind
@@ -18,6 +27,7 @@ import com.mixify.music.data.sources.SourceStream
 import com.mixify.music.data.sources.StreamFormat
 import com.mixify.music.data.sources.StreamRequest
 import com.mixify.music.data.sources.TrackMatcher
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -1158,6 +1168,7 @@ class SourcesTest {
             limit: Int,
             waitForAll: Boolean,
             request: StreamRequest?,
+            target: TrackMatcher.Target?,
         ): List<Song> {
             asked = true
             try {
@@ -1199,6 +1210,7 @@ class SourcesTest {
             limit: Int,
             waitForAll: Boolean,
             request: StreamRequest?,
+            target: TrackMatcher.Target?,
         ): List<Song> = rows.map { it.first }
 
         override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? =
@@ -2061,5 +2073,351 @@ class SourcesTest {
         assertNull(TrackMatcher.secondsOf(null))
         assertNull(TrackMatcher.secondsOf("live"))
         assertNull(TrackMatcher.secondsOf("0:00"))
+    }
+
+    // ---- Multi-Provider Integration Tests -----------------------------------
+
+    @Test
+    fun `Jamendo requires client ID and remains rejected when unconfigured`() = kotlinx.coroutines.runBlocking {
+        val unconfiguredConfig = SourceConfig(kind = SourceKind.JAMENDO, baseUrl = "")
+        val source = JamendoSource(unconfiguredConfig)
+        
+        val health = source.health()
+        assertTrue(health is SourceHealth.Rejected)
+        assertEquals(emptyList<Song>(), source.search("test", 5))
+        assertNull(source.stream("123", StreamRequest.Best))
+    }
+
+    @Test
+    fun `ProviderHealthMonitor tracks failure cooldowns and respects rate limit`() = kotlinx.coroutines.runBlocking {
+        val configId = "test-provider-1"
+        assertTrue(ProviderHealthMonitor.isProviderAvailable(configId))
+
+        // Trigger rate limit failure
+        ProviderHealthMonitor.recordFailure(configId, isRateLimit = true)
+        assertFalse(ProviderHealthMonitor.isProviderAvailable(configId))
+    }
+
+    @Test
+    fun `ProviderHealthMonitor recordSuccess resets failures and clears cooldown`() = kotlinx.coroutines.runBlocking {
+        val configId = "test-provider-2"
+        ProviderHealthMonitor.recordFailure(configId, isRateLimit = false)
+        ProviderHealthMonitor.recordFailure(configId, isRateLimit = false)
+        ProviderHealthMonitor.recordFailure(configId, isRateLimit = false)
+        
+        assertFalse(ProviderHealthMonitor.isProviderAvailable(configId))
+
+        ProviderHealthMonitor.recordSuccess(configId, 150)
+        assertTrue(ProviderHealthMonitor.isProviderAvailable(configId))
+    }
+
+    @Test
+    fun `automatic fallback setting respects disabled toggle in SourceResolver`() = kotlinx.coroutines.runBlocking {
+        val target = TrackMatcher.Target(title = "Test Track", artist = "Test Artist", durationSec = 180)
+        
+        AppSettings.automaticFallbackEnabled.value = false
+        assertNull(SourceResolver.substituteForYouTube(target))
+        assertNull(SourceResolver.directStream(target))
+        assertNull(SourceResolver.prefetchSubstitute(target))
+        assertNull(SourceResolver.upgradeFor(target))
+
+        AppSettings.automaticFallbackEnabled.value = true
+        assertTrue(AppSettings.automaticFallbackEnabled.value)
+    }
+
+    @Test
+    fun `JioSaavn search and stream format resolution`() = kotlinx.coroutines.runBlocking {
+        val jioSource = JioSaavnSource(SourceConfig(kind = SourceKind.JIOSAAVN, enabled = true))
+        val results = jioSource.search("Brown Rang", 5)
+        assertTrue(results.isNotEmpty())
+        val track = results.first()
+        assertEquals("HIGH", track.sourceQuality)
+        assertTrue(track.videoId.startsWith("src:"))
+    }
+
+    @Test
+    fun `Audius search returns valid tracks with high quality metadata`() = kotlinx.coroutines.runBlocking {
+        val audiusSource = AudiusSource(SourceConfig(kind = SourceKind.AUDIUS, enabled = true))
+        val results = audiusSource.search("Sunset", 5)
+        assertTrue(results.isNotEmpty())
+        val track = results.first()
+        assertTrue(track.title.isNotBlank())
+    }
+
+    @Test
+    fun `PlaybackRecoveryPolicy enforces 30s deadline and max 2 retries`() {
+        assertEquals(2, PlaybackRecoveryPolicy.MAX_TRANSIENT_RETRIES)
+        assertEquals(30_000L, PlaybackRecoveryPolicy.STARTUP_DEADLINE_MS)
+
+        val perm = PlaybackRecoveryPolicy.decideRecovery(
+            attempts = 1,
+            isPermanent = true,
+            isOffline = false,
+            isNetworkFault = false,
+            neverStarted = true,
+            startupElapsedMs = 500
+        )
+        assertTrue(perm is PlaybackRecoveryPolicy.RecoveryDecision.GiveUp)
+
+        val timeout = PlaybackRecoveryPolicy.decideRecovery(
+            attempts = 1,
+            isPermanent = false,
+            isOffline = false,
+            isNetworkFault = false,
+            neverStarted = true,
+            startupElapsedMs = 30_000L
+        )
+        assertTrue(timeout is PlaybackRecoveryPolicy.RecoveryDecision.GiveUp)
+
+        val maxRetries = PlaybackRecoveryPolicy.decideRecovery(
+            attempts = 3,
+            isPermanent = false,
+            isOffline = false,
+            isNetworkFault = false,
+            neverStarted = false,
+            startupElapsedMs = 2000
+        )
+        assertTrue(maxRetries is PlaybackRecoveryPolicy.RecoveryDecision.GiveUp)
+
+        val retry = PlaybackRecoveryPolicy.decideRecovery(
+            attempts = 1,
+            isPermanent = false,
+            isOffline = false,
+            isNetworkFault = false,
+            neverStarted = false,
+            startupElapsedMs = 1000
+        )
+        assertTrue(retry is PlaybackRecoveryPolicy.RecoveryDecision.Retry)
+    }
+
+    // ---- Confirmed Root-Cause Regressions ----------------------------------
+
+    private inner class ThrowingSource(
+        override val configId: String,
+        override val displayName: String,
+        override val kind: SourceKind = SourceKind.JIOSAAVN,
+        private val searchFailure: Throwable? = null,
+        private val streamFailure: Throwable? = null,
+    ) : MusicSource {
+        override suspend fun health() = SourceHealth.Ok()
+
+        override suspend fun search(
+            query: String,
+            limit: Int,
+            waitForAll: Boolean,
+            request: StreamRequest?,
+            target: TrackMatcher.Target?,
+        ): List<Song> {
+            searchFailure?.let { throw it }
+            return listOf(song(RACE_TITLE, RACE_ARTIST, "2:00").copy(videoId = "$configId-1"))
+        }
+
+        override suspend fun stream(trackId: String, request: StreamRequest): SourceStream? {
+            if (streamFailure != null) throw streamFailure
+            return SourceStream(url = "https://$displayName/$trackId", format = StreamFormat("mp4", kbps = 320))
+        }
+    }
+
+    @Test
+    fun `bestAcross falls back cleanly when a sibling provider throws`() = runBlocking {
+        ProviderHealthMonitor.reset()
+        val rateLimited = ThrowingSource(
+            configId = "failing-rate-limit",
+            displayName = "RateLimited",
+            searchFailure = ProviderException(statusCode = 429, message = "HTTP 429 Rate Limit"),
+        )
+        val brokenStream = ThrowingSource(
+            configId = "failing-stream",
+            displayName = "BrokenStream",
+            streamFailure = IOException("socket reset"),
+        )
+        val healthy = FakeSource("JioSaavn", answerAfterMs = 25, format = StreamFormat("mp4", kbps = 320))
+
+        val result = SourceResolver.bestAcross(
+            listOf(rateLimited, brokenStream, healthy),
+            raceTarget(),
+            StreamRequest.Best,
+        )
+
+        assertEquals("JioSaavn", result?.first?.displayName)
+        assertEquals(320, result?.second?.format?.kbps)
+        assertFalse(ProviderHealthMonitor.isProviderAvailable("failing-rate-limit"))
+        ProviderHealthMonitor.reset()
+    }
+
+    @Test
+    fun `bestAcross tolerates unexpected exception in refine without aborting siblings`() = runBlocking {
+        ProviderHealthMonitor.reset()
+        val badRefine = FakeSource("BadRefine", answerAfterMs = 5, format = StreamFormat("flac"))
+        val good = FakeSource("JioSaavn", answerAfterMs = 30, format = StreamFormat("mp4", kbps = 320))
+
+        val result = SourceResolver.bestAcross(
+            listOf(badRefine, good),
+            raceTarget(),
+            StreamRequest.Lossless,
+            waitForAll = true,
+            refine = { source, stream ->
+                if (source === badRefine) throw IllegalStateException("probe crashed")
+                stream
+            },
+        )
+
+        assertEquals("JioSaavn", result?.first?.displayName)
+        ProviderHealthMonitor.reset()
+    }
+
+    @Test
+    fun `ProviderHealthMonitor cooldown expires deterministically via MonotonicClock`() = runBlocking {
+        ProviderHealthMonitor.reset()
+        val originalClock = MonotonicClock.nowMs
+        var fakeNow = 10_000L
+        MonotonicClock.nowMs = { fakeNow }
+        try {
+            val id = "clock-test-provider"
+            ProviderHealthMonitor.recordFailure(id, isRateLimit = false, retryAfterMs = 5_000L)
+            assertFalse(ProviderHealthMonitor.isProviderAvailable(id))
+
+            fakeNow += 4_999L
+            assertFalse(ProviderHealthMonitor.isProviderAvailable(id))
+
+            fakeNow += 1L
+            assertTrue(ProviderHealthMonitor.isProviderAvailable(id))
+        } finally {
+            MonotonicClock.nowMs = originalClock
+            ProviderHealthMonitor.reset()
+        }
+    }
+
+    @Test
+    fun `Audius and Jamendo require shared artist so covers never replace official tracks`() = runBlocking {
+        ProviderHealthMonitor.reset()
+        assertTrue(SourceKind.AUDIUS.requiresSharedArtist)
+        assertTrue(SourceKind.JAMENDO.requiresSharedArtist)
+        assertFalse(SourceKind.AUDIUS.worthPrefetching)
+        assertFalse(SourceKind.JAMENDO.worthPrefetching)
+
+        val audiusCover = FakeSource(
+            displayName = "Audius",
+            answerAfterMs = 0,
+            kind = SourceKind.AUDIUS,
+            format = StreamFormat("mp3", kbps = null),
+            candidates = listOf(song("Save your tears", "Silvya Lane", "3:37")),
+        )
+        val saveYourTears = TrackMatcher.Target("Save Your Tears", "The Weeknd", durationSec = 216)
+
+        assertNull(SourceResolver.bestAcross(listOf(audiusCover), saveYourTears, StreamRequest.Lossless))
+
+        // Commercial film catalogues (JioSaavn) still preserve composer-vs-singer matches.
+        val jioSaavnSinger = FakeSource(
+            displayName = "JioSaavn",
+            answerAfterMs = 0,
+            kind = SourceKind.JIOSAAVN,
+            format = StreamFormat("mp4", kbps = 320),
+            candidates = listOf(song("Jhak Maar Ke", "Neeraj Shridhar", "3:53")),
+        )
+        val jhakMaarKe = TrackMatcher.Target("Jhak Maar Ke", "Pritam", durationSec = 233)
+        assertEquals(
+            "JioSaavn",
+            SourceResolver.bestAcross(listOf(jioSaavnSinger), jhakMaarKe, StreamRequest.Best)?.first?.displayName,
+        )
+        ProviderHealthMonitor.reset()
+    }
+
+    @Test
+    fun `unverified Audius MP3 bitrate does not trigger mid-song upgrade over YouTube Opus`() {
+        val audiusUnstatedMp3 = StreamFormat(codec = "mp3", kbps = null)
+        val youtubeOpus = StreamFormat(codec = "opus", kbps = 138)
+        assertFalse(SourceResolver.worthSwapping(audiusUnstatedMp3, youtubeOpus))
+        assertFalse(SourceResolver.beatsYouTubeAac(audiusUnstatedMp3))
+    }
+
+    @Test
+    fun `Audius parseSearchBody tolerates JsonNull user and artwork and upgrades http thumbnails`() {
+        val payload = """
+            {
+              "data": [
+                {
+                  "id": "track-1",
+                  "title": "Clean Track",
+                  "duration": 185,
+                  "user": null,
+                  "artwork": null
+                },
+                {
+                  "id": "track-2",
+                  "title": "Art Track",
+                  "duration": 200,
+                  "user": { "name": "Indie Artist" },
+                  "artwork": { "480x480": "http://cdn.audius.co/img.jpg" }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = AudiusSource.parseSearchBody(payload, configId = "audius-1", limit = 5)
+        assertEquals(2, parsed.size)
+        assertEquals("Unknown Artist", parsed[0].artist)
+        assertEquals("", parsed[0].thumbnailUrl)
+        assertEquals("3:05", parsed[0].durationText)
+        assertEquals("Indie Artist", parsed[1].artist)
+        assertEquals("https://cdn.audius.co/img.jpg", parsed[1].thumbnailUrl)
+    }
+
+    @Test
+    fun `JioSaavn normalizes cleartext stream URLs to https and coerces null JSON fields`() {
+        val upgraded = selectBestSaavnStream(
+            "http://aac.saavncdn.com/871/song_96.mp4?Expires=123",
+            supports320 = true,
+        )!!
+        assertEquals("https://aac.saavncdn.com/871/song_320.mp4?Expires=123", upgraded.url)
+        assertEquals(320, upgraded.kbps)
+
+        val decoded = JioSaavnService.json.decodeFromString(
+            RawSearchResponse.serializer(),
+            """
+                {
+                  "results": [
+                    {
+                      "id": "abc",
+                      "title": "Test Song",
+                      "image": null,
+                      "explicit_content": null,
+                      "more_info": {
+                        "album": null,
+                        "duration": "200",
+                        "320kbps": "true",
+                        "encrypted_media_url": "xyz"
+                      }
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+        assertEquals(1, decoded.results.size)
+        assertEquals("", decoded.results[0].image)
+        assertEquals("", decoded.results[0].moreInfo.album)
+    }
+
+    @Test
+    fun `SourceRegistry keeps JioSaavn opt-in migration one-shot and preserves user opt-in`() {
+        val preUpgrade = listOf(
+            SourceConfig(id = "jio", kind = SourceKind.JIOSAAVN, enabled = true),
+            SourceConfig(id = "yt", kind = SourceKind.YOUTUBE, enabled = false),
+            SourceConfig(id = "addon", kind = SourceKind.ADDON, baseUrl = "https://addon.example", enabled = true),
+        )
+
+        val migrated = SourceRegistry.sourcesForInit(preUpgrade, forceJioSaavnOff = true)
+        assertFalse(migrated.first { it.kind == SourceKind.JIOSAAVN }.enabled)
+        assertTrue(migrated.first { it.kind == SourceKind.YOUTUBE }.enabled)
+        assertTrue(migrated.first { it.kind == SourceKind.AUDIUS }.enabled)
+        assertFalse(migrated.first { it.kind == SourceKind.JAMENDO }.enabled)
+        assertTrue(migrated.first { it.kind == SourceKind.ADDON }.enabled)
+
+        // After user explicitly accepts the warning and enables JioSaavn, next launch preserves it.
+        val afterOptIn = migrated.map {
+            if (it.kind == SourceKind.JIOSAAVN) it.copy(enabled = true) else it
+        }
+        val nextLaunch = SourceRegistry.sourcesForInit(afterOptIn, forceJioSaavnOff = false)
+        assertTrue(nextLaunch.first { it.kind == SourceKind.JIOSAAVN }.enabled)
     }
 }
