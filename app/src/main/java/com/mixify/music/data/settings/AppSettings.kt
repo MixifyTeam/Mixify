@@ -14,6 +14,7 @@ import com.mixify.music.data.lyrics.LyricsSource
 import com.mixify.music.data.sources.SourceKind
 import com.mixify.music.playback.EqLayout
 import com.mixify.music.playback.EqualizerPreset
+import com.mixify.music.ui.screens.HomeSectionIds
 import kotlinx.coroutines.flow.MutableStateFlow
 
 
@@ -126,6 +127,11 @@ enum class ThemeMode(val label: String) {
     SYSTEM("System"), LIGHT("Light"), DARK("Dark")
 }
 
+enum class LockScreenStyle(val label: String) {
+    FULL_SCREEN("Full screen"),
+    NOTIFICATION_BAR("Notification bar"),
+}
+
 /**
  * How the app's SF Pro Display is set. [DEFAULT] draws each weight one cut
  * lighter and spaces it to Apple Music's own screens; [LEGACY] is the cut the
@@ -182,6 +188,8 @@ enum class SongSort {
  */
 object AppSettings {
 
+    val DEFAULT_HOME_SECTION_ORDER = HomeSectionIds.DEFAULT_ORDER
+
     private lateinit var prefs: SharedPreferences
 
     /** Only for the Discord, WebDAV and SMB secrets — everything else on here is plain prefs. */
@@ -194,6 +202,8 @@ object AppSettings {
      * to assume.
      */
     val audioQualityWifi = MutableStateFlow(AudioQuality.LOSSLESS)
+    val automaticFallbackEnabled = MutableStateFlow(true)
+    val youtubePremiumAudio = MutableStateFlow(false)
     val audioQualityCellular = MutableStateFlow(AudioQuality.LOSSLESS)
 
     /** Allowed duration difference when replacing a playing stream with one from a source. */
@@ -411,6 +421,9 @@ object AppSettings {
     val themeMode = MutableStateFlow(ThemeMode.DARK)
     val appFont = MutableStateFlow(AppFont.DEFAULT)
 
+    val customLockScreen = MutableStateFlow(false)
+    val lockScreenStyle = MutableStateFlow(LockScreenStyle.FULL_SCREEN)
+
     /** Keep playing similar music once the queue runs out. */
     val autoplay = MutableStateFlow(true)
 
@@ -425,6 +438,15 @@ object AppSettings {
 
     /** Show the output / Listen Together pill under the player's transport. */
     val showListenTogetherButton = MutableStateFlow(false)
+
+    /** Show in-app and system notifications for incoming Listen Together encrypted chat messages. */
+    val listenTogetherChatNotifications = MutableStateFlow(true)
+
+    /** Include decrypted message previews in Listen Together chat notifications when unlocked. */
+    val listenTogetherChatPreviews = MutableStateFlow(true)
+
+    /** Persistent opt-in toggle for Nearby Jam discoverability across all screens. */
+    val nearbyVisibility = MutableStateFlow(false)
 
     /** Share anonymous listening status for the public Live Counter. */
     val shareLiveListeningStatus = MutableStateFlow(true)
@@ -450,6 +472,24 @@ object AppSettings {
 
     /** Hides the volume slider on the main player, leaving the rest of the layout to reflow. */
     val hideVolumeBar = MutableStateFlow(false)
+
+    /** Displays the "Most Replayed" listening heatmap above the player seekbar. */
+    val showPlaybackHeatmap = MutableStateFlow(true)
+
+    /** Shows the quick "Most replayed" jump pill when sufficient replay data exists. */
+    val showJumpToMostReplayed = MutableStateFlow(true)
+
+    // ── Home content preferences ──────────────────────────────────────────
+    val speedDial = MutableStateFlow(false)
+    val replaceMusicVideos = MutableStateFlow(false)
+    val hideRecents = MutableStateFlow(false)
+    val hideVideosFromHome = MutableStateFlow(false)
+    val hideTopPicks = MutableStateFlow(false)
+    val hideFindYourMood = MutableStateFlow(false)
+    val hideCategoryChips = MutableStateFlow(false)
+    val squareVideoThumbnails = MutableStateFlow(false)
+    val hiddenHomeSections = MutableStateFlow<Set<String>>(emptySet())
+    val homeSectionOrder = MutableStateFlow(DEFAULT_HOME_SECTION_ORDER)
 
     /** Hides the device status bar (clock, battery, notifications) while the main player is open. */
     val hideStatusBarInPlayer = MutableStateFlow(false)
@@ -886,6 +926,7 @@ object AppSettings {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
         com.mixify.music.data.spotify.LocalPlaylistStore.init(context)
+        com.mixify.music.data.LocalLikedStore.init(context)
         com.mixify.music.data.OfflinePlaylists.init(
             context,
             likedTitle = context.getString(com.mixify.music.R.string.auto_liked),
@@ -921,6 +962,7 @@ object AppSettings {
         migrateDownloadQuality()
         downloadQuality.value = readDownloadQuality()
         wifiOnlyDownloads.value = prefs.getBoolean(KEY_WIFI_ONLY_DOWNLOADS, true)
+        automaticFallbackEnabled.value = prefs.getBoolean(KEY_AUTOMATIC_FALLBACK, true)
         exportDownloads.value = prefs.getBoolean(KEY_EXPORT_DOWNLOADS, false)
         syncDownloadedPlaylists.value = prefs.getBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, false)
         crossfadeSeconds.value = prefs.getInt(KEY_CROSSFADE, 0)
@@ -965,11 +1007,20 @@ object AppSettings {
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
+        customLockScreen.value = prefs.getBoolean(KEY_CUSTOM_LOCK_SCREEN, false)
+        lockScreenStyle.value = runCatching {
+            LockScreenStyle.valueOf(
+                prefs.getString(KEY_LOCK_SCREEN_STYLE, null) ?: LockScreenStyle.FULL_SCREEN.name,
+            )
+        }.getOrDefault(LockScreenStyle.FULL_SCREEN)
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
         showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
+        listenTogetherChatNotifications.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_CHAT_NOTIFICATIONS, true)
+        listenTogetherChatPreviews.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_CHAT_PREVIEWS, true)
+        nearbyVisibility.value = prefs.getBoolean(KEY_NEARBY_VISIBILITY, false)
         shareLiveListeningStatus.value = prefs.getBoolean(KEY_SHARE_LIVE_LISTENING_STATUS, true)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
@@ -979,6 +1030,34 @@ object AppSettings {
         )
         stopOnTaskRemoved.value = prefs.getBoolean(KEY_STOP_ON_TASK_REMOVED, true)
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
+        showPlaybackHeatmap.value = prefs.getBoolean(KEY_SHOW_PLAYBACK_HEATMAP, true)
+        showJumpToMostReplayed.value = prefs.getBoolean(KEY_SHOW_JUMP_TO_MOST_REPLAYED, true)
+        speedDial.value = prefs.getBoolean(KEY_SPEED_DIAL, false)
+        replaceMusicVideos.value = prefs.getBoolean(KEY_REPLACE_MUSIC_VIDEOS, false)
+        hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
+        hideVideosFromHome.value = prefs.getBoolean(KEY_HIDE_VIDEOS_FROM_HOME, false)
+        hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
+        hideFindYourMood.value = prefs.getBoolean(KEY_HIDE_FIND_YOUR_MOOD, false)
+        hideCategoryChips.value = prefs.getBoolean(KEY_HIDE_CATEGORY_CHIPS, false)
+        squareVideoThumbnails.value = prefs.getBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, false)
+        val loadedHidden = prefs.getString(KEY_HIDDEN_HOME_SECTIONS, null)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.toMutableSet()
+            ?: mutableSetOf()
+        if (hideRecents.value) loadedHidden.add(HomeSectionIds.RECENTS)
+        if (hideTopPicks.value) loadedHidden.add(HomeSectionIds.TOP_PICKS)
+        if (hideFindYourMood.value) loadedHidden.add(HomeSectionIds.FIND_YOUR_MOOD)
+        if (hideVideosFromHome.value) {
+            loadedHidden.add(HomeSectionIds.MUSIC_VIDEOS)
+            loadedHidden.add(HomeSectionIds.NEW_MUSIC_VIDEOS)
+        }
+        hiddenHomeSections.value = loadedHidden
+        homeSectionOrder.value = prefs.getString(KEY_HOME_SECTION_ORDER, null)
+            ?.split(",")
+            ?.filter { it.isNotBlank() }
+            ?.let { DEFAULT_HOME_SECTION_ORDER.sortedBy { id -> it.indexOf(id).takeIf { index -> index >= 0 } ?: Int.MAX_VALUE } }
+            ?: DEFAULT_HOME_SECTION_ORDER
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
@@ -1223,6 +1302,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_WIFI_ONLY_DOWNLOADS, value).apply()
     }
 
+    fun setAutomaticFallbackEnabled(enabled: Boolean) {
+        automaticFallbackEnabled.value = enabled
+        prefs.edit().putBoolean(KEY_AUTOMATIC_FALLBACK, enabled).apply()
+    }
+
     fun setCrossfadeSeconds(value: Int) {
         crossfadeSeconds.value = value
         prefs.edit().putInt(KEY_CROSSFADE, value).apply()
@@ -1337,6 +1421,21 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LISTEN_TOGETHER_BUTTON, value).apply()
     }
 
+    fun setListenTogetherChatNotifications(value: Boolean) {
+        listenTogetherChatNotifications.value = value
+        prefs.edit().putBoolean(KEY_LISTEN_TOGETHER_CHAT_NOTIFICATIONS, value).apply()
+    }
+
+    fun setListenTogetherChatPreviews(value: Boolean) {
+        listenTogetherChatPreviews.value = value
+        prefs.edit().putBoolean(KEY_LISTEN_TOGETHER_CHAT_PREVIEWS, value).apply()
+    }
+
+    fun setNearbyVisibility(value: Boolean) {
+        nearbyVisibility.value = value
+        prefs.edit().putBoolean(KEY_NEARBY_VISIBILITY, value).apply()
+    }
+
     fun setShareLiveListeningStatus(value: Boolean) {
         shareLiveListeningStatus.value = value
         prefs.edit().putBoolean(KEY_SHARE_LIVE_LISTENING_STATUS, value).apply()
@@ -1350,6 +1449,16 @@ object AppSettings {
     fun setAppFont(value: AppFont) {
         appFont.value = value
         prefs.edit().putString(KEY_APP_FONT, value.name).apply()
+    }
+
+    fun setCustomLockScreen(enabled: Boolean) {
+        customLockScreen.value = enabled
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(KEY_CUSTOM_LOCK_SCREEN, enabled).apply()
+    }
+
+    fun setLockScreenStyle(style: LockScreenStyle) {
+        lockScreenStyle.value = style
+        if (this::prefs.isInitialized) prefs.edit().putString(KEY_LOCK_SCREEN_STYLE, style.name).apply()
     }
 
     fun setReduceAnimation(value: Boolean) {
@@ -1373,6 +1482,101 @@ object AppSettings {
     fun setHideVolumeBar(value: Boolean) {
         hideVolumeBar.value = value
         prefs.edit().putBoolean(KEY_HIDE_VOLUME_BAR, value).apply()
+    }
+
+    fun setShowPlaybackHeatmap(value: Boolean) {
+        showPlaybackHeatmap.value = value
+        prefs.edit().putBoolean(KEY_SHOW_PLAYBACK_HEATMAP, value).apply()
+    }
+
+    fun setShowJumpToMostReplayed(value: Boolean) {
+        showJumpToMostReplayed.value = value
+        prefs.edit().putBoolean(KEY_SHOW_JUMP_TO_MOST_REPLAYED, value).apply()
+    }
+
+    fun setSpeedDial(value: Boolean) = setHomeContentBoolean(KEY_SPEED_DIAL, value) { speedDial.value = value }
+    fun setReplaceMusicVideos(value: Boolean) = setHomeContentBoolean(KEY_REPLACE_MUSIC_VIDEOS, value) { replaceMusicVideos.value = value }
+    fun setHideRecents(value: Boolean) {
+        setHomeContentBoolean(KEY_HIDE_RECENTS, value) { hideRecents.value = value }
+        updateHiddenHomeSectionSet(HomeSectionIds.RECENTS, hidden = value)
+    }
+    fun setHideVideosFromHome(value: Boolean) {
+        setHomeContentBoolean(KEY_HIDE_VIDEOS_FROM_HOME, value) { hideVideosFromHome.value = value }
+        val next = hiddenHomeSections.value.toMutableSet().apply {
+            if (value) {
+                add(HomeSectionIds.MUSIC_VIDEOS)
+                add(HomeSectionIds.NEW_MUSIC_VIDEOS)
+            } else {
+                remove(HomeSectionIds.MUSIC_VIDEOS)
+                remove(HomeSectionIds.NEW_MUSIC_VIDEOS)
+            }
+        }.toSet()
+        saveHiddenHomeSections(next)
+    }
+    fun setHideTopPicks(value: Boolean) {
+        setHomeContentBoolean(KEY_HIDE_TOP_PICKS, value) { hideTopPicks.value = value }
+        updateHiddenHomeSectionSet(HomeSectionIds.TOP_PICKS, hidden = value)
+    }
+    fun setHideFindYourMood(value: Boolean) {
+        setHomeContentBoolean(KEY_HIDE_FIND_YOUR_MOOD, value) { hideFindYourMood.value = value }
+        updateHiddenHomeSectionSet(HomeSectionIds.FIND_YOUR_MOOD, hidden = value)
+    }
+    fun setHideCategoryChips(value: Boolean) = setHomeContentBoolean(KEY_HIDE_CATEGORY_CHIPS, value) { hideCategoryChips.value = value }
+    fun setSquareVideoThumbnails(value: Boolean) = setHomeContentBoolean(KEY_SQUARE_VIDEO_THUMBNAILS, value) { squareVideoThumbnails.value = value }
+
+    private fun setHomeContentBoolean(key: String, value: Boolean, update: () -> Unit) {
+        update()
+        if (this::prefs.isInitialized) prefs.edit().putBoolean(key, value).apply()
+    }
+
+    private fun updateHiddenHomeSectionSet(id: String, hidden: Boolean) {
+        val next = hiddenHomeSections.value.toMutableSet().apply {
+            if (hidden) add(id) else remove(id)
+        }.toSet()
+        saveHiddenHomeSections(next)
+    }
+
+    private fun saveHiddenHomeSections(next: Set<String>) {
+        hiddenHomeSections.value = next
+        if (this::prefs.isInitialized) prefs.edit()
+            .putString(KEY_HIDDEN_HOME_SECTIONS, next.joinToString(","))
+            .apply()
+    }
+
+    fun setHomeSectionVisible(id: String, visible: Boolean) {
+        updateHiddenHomeSectionSet(id, hidden = !visible)
+        when (id) {
+            HomeSectionIds.RECENTS -> setHomeContentBoolean(KEY_HIDE_RECENTS, !visible) { hideRecents.value = !visible }
+            HomeSectionIds.TOP_PICKS -> setHomeContentBoolean(KEY_HIDE_TOP_PICKS, !visible) { hideTopPicks.value = !visible }
+            HomeSectionIds.FIND_YOUR_MOOD -> setHomeContentBoolean(KEY_HIDE_FIND_YOUR_MOOD, !visible) { hideFindYourMood.value = !visible }
+            HomeSectionIds.MUSIC_VIDEOS, HomeSectionIds.NEW_MUSIC_VIDEOS -> {
+                if (visible && hideVideosFromHome.value) {
+                    setHomeContentBoolean(KEY_HIDE_VIDEOS_FROM_HOME, false) { hideVideosFromHome.value = false }
+                }
+            }
+        }
+    }
+
+    fun setHomeSectionOrder(order: List<String>) {
+        val normalized = order.filter { it in DEFAULT_HOME_SECTION_ORDER }
+            .distinct() + DEFAULT_HOME_SECTION_ORDER.filterNot { it in order }
+        homeSectionOrder.value = normalized
+        if (this::prefs.isInitialized) prefs.edit()
+            .putString(KEY_HOME_SECTION_ORDER, normalized.joinToString(","))
+            .apply()
+    }
+
+    fun resetHomeSections() {
+        hiddenHomeSections.value = emptySet()
+        homeSectionOrder.value = DEFAULT_HOME_SECTION_ORDER
+        setHomeContentBoolean(KEY_HIDE_RECENTS, false) { hideRecents.value = false }
+        setHomeContentBoolean(KEY_HIDE_TOP_PICKS, false) { hideTopPicks.value = false }
+        setHomeContentBoolean(KEY_HIDE_FIND_YOUR_MOOD, false) { hideFindYourMood.value = false }
+        setHomeContentBoolean(KEY_HIDE_VIDEOS_FROM_HOME, false) { hideVideosFromHome.value = false }
+        if (this::prefs.isInitialized) prefs.edit()
+            .remove(KEY_HIDDEN_HOME_SECTIONS)
+            .remove(KEY_HOME_SECTION_ORDER)
+            .apply()
     }
 
     fun setHideStatusBarInPlayer(value: Boolean) {
@@ -2143,6 +2347,7 @@ object AppSettings {
     private const val KEY_UPGRADE_LENGTH_SLACK_SECONDS = "upgrade_length_slack_seconds"
     private const val KEY_QUALITY_DOWNLOAD = "audio_quality_download"
     private const val KEY_WIFI_ONLY_DOWNLOADS = "wifi_only_downloads"
+    private const val KEY_AUTOMATIC_FALLBACK = "automatic_fallback"
     private const val KEY_EXPORT_DOWNLOADS = "export_downloads"
     private const val KEY_SYNC_DOWNLOADED_PLAYLISTS = "sync_downloaded_playlists"
     private const val KEY_CROSSFADE = "crossfade_seconds"
@@ -2174,6 +2379,9 @@ object AppSettings {
     private const val KEY_REPEAT_MODE = "repeat_mode"
     private const val KEY_NERD_STATS = "show_nerd_stats"
     private const val KEY_LISTEN_TOGETHER_BUTTON = "show_listen_together_button"
+    private const val KEY_LISTEN_TOGETHER_CHAT_NOTIFICATIONS = "listen_together_chat_notifications"
+    private const val KEY_LISTEN_TOGETHER_CHAT_PREVIEWS = "listen_together_chat_previews"
+    private const val KEY_NEARBY_VISIBILITY = "nearby_jam_visibility"
     private const val KEY_SHARE_LIVE_LISTENING_STATUS = "share_live_listening_status"
     private const val KEY_CACHE_LIMIT = "audio_cache_limit_bytes"
     private const val KEY_REDUCE_ANIMATION = "reduce_animation"
@@ -2182,6 +2390,18 @@ object AppSettings {
     private const val KEY_PERFORMANCE_REFRESH_RATE = "performance_refresh_rate"
     private const val KEY_STOP_ON_TASK_REMOVED = "stop_on_task_removed"
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
+    private const val KEY_SHOW_PLAYBACK_HEATMAP = "show_playback_heatmap"
+    private const val KEY_SHOW_JUMP_TO_MOST_REPLAYED = "show_jump_to_most_replayed"
+    private const val KEY_SPEED_DIAL = "content_speed_dial"
+    private const val KEY_REPLACE_MUSIC_VIDEOS = "content_replace_music_videos"
+    private const val KEY_HIDE_RECENTS = "content_hide_recents"
+    private const val KEY_HIDE_VIDEOS_FROM_HOME = "content_hide_videos_from_home"
+    private const val KEY_HIDE_TOP_PICKS = "content_hide_top_picks"
+    private const val KEY_HIDE_FIND_YOUR_MOOD = "content_hide_find_your_mood"
+    private const val KEY_HIDE_CATEGORY_CHIPS = "content_hide_category_chips"
+    private const val KEY_SQUARE_VIDEO_THUMBNAILS = "content_square_video_thumbnails"
+    private const val KEY_HIDDEN_HOME_SECTIONS = "content_hidden_home_sections"
+    private const val KEY_HOME_SECTION_ORDER = "content_home_section_order"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
     private const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"
@@ -2260,6 +2480,8 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
     private const val KEY_LAST_VERSION_CODE = "last_version_code"
+    private const val KEY_CUSTOM_LOCK_SCREEN = "custom_lock_screen"
+    private const val KEY_LOCK_SCREEN_STYLE = "lock_screen_style"
 }
 
 

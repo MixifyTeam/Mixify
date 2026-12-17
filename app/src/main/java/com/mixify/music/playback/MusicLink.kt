@@ -129,6 +129,10 @@ object MusicLink {
             if (playlistIds.size == 1) {
                 return playlistIds.single().takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }?.let { playlist("VL$it") ?: playlist(it) }
             }
+            val browseIds = uri.getQueryParameters("browse")
+            if (browseIds.size == 1) {
+                return browseIds.single().takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }?.let(LinkRequest::Page)
+            }
             return null
         }
 

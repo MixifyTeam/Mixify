@@ -189,6 +189,7 @@
     <string name="shelf_similar_to">Similar to %1$s</string>
     <string name="shelf_single">Single</string>
     <string name="shelf_song_item">Song</string>
+    <string name="shelf_speed_dial">Speed dial</string>
     <string name="shelf_top_music_videos">Top music videos</string>
     <string name="shelf_top_tunes_right_now">Top tunes right now</string>
     <string name="shelf_trending">Trending</string>
@@ -277,4 +278,14 @@
     <string name="mix_view_one_bar">1 Bar</string>
     <string name="mix_view_seconds">%1$d sec</string>
     <string name="mix_view_bpm">%1$d bpm</string>
+    <string name="most_replayed">Most replayed</string>
+    <string name="most_replayed_at">Most replayed · %1$s</string>
+    <string name="jump_to_most_replayed">Jump to most replayed</string>
+    <string name="listening_activity">Listening activity</string>
+    <string name="listening_activity_accessibility">Listening activity waveform</string>
+    <string name="playback_heatmap_accessibility">Most replayed playback heatmap</string>
+    <string name="show_playback_heatmap">Most replayed heatmap</string>
+    <string name="show_playback_heatmap_subtitle">Show a graph above the seekbar highlighting the parts of a track you replay most</string>
+    <string name="show_jump_to_most_replayed">Show jump button</string>
+    <string name="show_jump_to_most_replayed_subtitle">Offer a quick pill above the seekbar to jump to the most replayed part</string>
 </resources>

@@ -96,6 +96,8 @@ fun LibraryScreen(
      * their placeholders while the history is read, or nothing at all.
      */
     replay: @Composable () -> Unit,
+    /** Seasonal Replay pill shown beside the Library title. */
+    annualReplay: (@Composable () -> Unit)? = null,
     onSignIn: () -> Unit,
     onRetry: () -> Unit,
     refreshing: Boolean,
@@ -132,21 +134,32 @@ fun LibraryScreen(
         ) {
             if (showTitle) {
                 item {
-                    Text(
-                        text = stringResource(Res.string.library),
-                        style = MaterialTheme.typography.displayLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PAGE_GUTTER, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.library),
+                            style = MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        annualReplay?.invoke()
+                    }
                 }
             }
             item(key = "replay") { replay() }
             if (links.isNotEmpty()) {
                 item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
             }
-            if (deviceItems.isNotEmpty()) {
+            val localPlaylists = deviceItems.filter { it.browseId?.startsWith("local:") == true }
+            val otherDeviceItems = deviceItems.filterNot { it.browseId?.startsWith("local:") == true }
+            if (otherDeviceItems.isNotEmpty()) {
                 item(key = "shelf:$onDevice") {
-                    val onDeviceShelf = HomeShelf(title = onDevice, items = deviceItems)
+                    val onDeviceShelf = HomeShelf(title = onDevice, items = otherDeviceItems)
                     LibraryGridShelf(
                         shelf = onDeviceShelf,
                         onItemClick = onShelfItemClick,
@@ -157,14 +170,14 @@ fun LibraryScreen(
             }
             if (!signedIn) {
                 item(key = "shelf:$PLAYLISTS") {
-                    val emptyPlaylists = HomeShelf(PLAYLISTS, emptyList())
+                    val playlistsShelf = HomeShelf(PLAYLISTS, localPlaylists)
                     PlaylistShelf(
-                        shelf = emptyPlaylists,
+                        shelf = playlistsShelf,
                         onItemClick = onShelfItemClick,
                         onItemLongPress = onShelfItemLongPress,
                         onNewPlaylist = onNewPlaylist,
                         onImportSpotifyPlaylist = onImportSpotifyPlaylist,
-                        onShowAll = { onShowAll(emptyPlaylists) },
+                        onShowAll = { onShowAll(playlistsShelf) },
                     )
                 }
                 item {

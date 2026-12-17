@@ -1,6 +1,7 @@
 package com.mixify.music.playback
 
 import android.content.ComponentName
+import com.mixify.music.data.PlaybackDebugLog
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.Composable
@@ -331,6 +332,12 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
             refreshCurrentQueueItem: Boolean = false,
         ) {
             val item = player.currentMediaItem
+            val bannerError = PlaybackErrorBanner.overrideError.value
+                ?.takeIf { it.first == null || it.first == item?.mediaId }
+                ?.second
+            val resolvedError = error
+                ?: player.playerError?.let { PlaybackErrorMessage.format(it, isOffline = AudioCache.isOffline()) }
+                ?: bannerError
             if (rebuildQueue) {
                 queueSnapshot = (0 until player.mediaItemCount)
                     .map { player.getMediaItemAt(it).toSong() }
@@ -347,7 +354,7 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                 song = item?.toSong(),
                 isPlaying = player.isPlaying,
                 durationMs = player.duration.coerceAtLeast(0L),
-                error = error,
+                error = resolvedError,
                 isLoading = player.playbackState == Player.STATE_BUFFERING,
                 repeatMode = player.repeatMode,
                 queue = queueSnapshot,
@@ -400,18 +407,49 @@ fun rememberPlayerState(controller: MediaController?): PlayerState {
                     newPosition.positionMs > oldPosition.positionMs
                 if (!reanchor) position.seeks++
             }
-            override fun onEvents(p: Player, events: Player.Events) = sync(
-                error = state.error,
-                rebuildQueue = queueChanged.also { queueChanged = false },
-                refreshCurrentQueueItem = events.contains(Player.EVENT_MEDIA_METADATA_CHANGED),
-            )
+            override fun onEvents(p: Player, events: Player.Events) {
+                val clearedByPlayback = p.playerError == null && (
+                    p.isPlaying ||
+                        p.playbackState == Player.STATE_READY ||
+                        p.playbackState == Player.STATE_BUFFERING ||
+                        events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                    )
+                if (clearedByPlayback) {
+                    PlaybackErrorBanner.clear(p.currentMediaItem?.mediaId)
+                }
+                sync(
+                    error = if (clearedByPlayback) null else state.error,
+                    rebuildQueue = queueChanged.also { queueChanged = false },
+                    refreshCurrentQueueItem = events.contains(Player.EVENT_MEDIA_METADATA_CHANGED),
+                )
+            }
             override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) {
-                sync(error?.let { "Playback failed: ${it.errorCodeName}" })
+                if (error != null) {
+                    PlaybackDebugLog.w(
+                        "PlayerConnection.onPlayerErrorChanged mediaId=${player.currentMediaItem?.mediaId} " +
+                            "code=${error.errorCodeName}",
+                        error = error,
+                        about = player.currentMediaItem?.mediaId,
+                    )
+                }
+                sync(error?.let { PlaybackErrorMessage.format(it, isOffline = AudioCache.isOffline()) })
             }
         }
         player.addListener(listener)
         sync(rebuildQueue = true)
         onDispose { player.removeListener(listener) }
+    }
+
+    LaunchedEffect(controller) {
+        PlaybackErrorBanner.overrideError.collect { banner ->
+            val currentId = controller?.currentMediaItem?.mediaId
+            val bannerMsg = banner?.takeIf { it.first == null || it.first == currentId }?.second
+            if (bannerMsg != null) {
+                state = state.copy(error = bannerMsg)
+            } else if (state.error == PlaybackRecoveryPolicy.STARTUP_TIMEOUT_MESSAGE) {
+                state = state.copy(error = null)
+            }
+        }
     }
 
     // Only while the app is on screen. The poll exists to move a scrubber, and

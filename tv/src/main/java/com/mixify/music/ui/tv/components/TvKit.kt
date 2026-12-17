@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -90,7 +91,9 @@ import com.mixify.music.ui.screens.MOOD_CARD_ASPECT
 import com.mixify.music.ui.screens.MoodGenreSleeve
 import com.mixify.music.ui.tv.theme.TvDimensions
 import com.mixify.music.ui.tv.theme.TvGlass
+import com.mixify.music.ui.tv.theme.TvThemeColors
 import com.mixify.music.ui.tv.theme.TvType
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.floor
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -493,27 +496,43 @@ fun TvShelfTitle(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    showChevron: Boolean = false,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val palette = TvThemeColors.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = TvDimensions.SafeMarginHorizontal),
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = TvType.Headline,
-                color = TvGlass.TextPrimary.copy(alpha = 0.88f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = TvType.Headline.copy(fontSize = 17.sp, fontWeight = FontWeight.W700),
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (showChevron) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = palette.textPrimary.copy(alpha = 0.78f),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = TvType.Caption,
-                    color = TvGlass.TextSecondary,
+                    color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -535,17 +554,22 @@ fun <T> TvShelf(
     key: (T) -> Any,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    showChevron: Boolean = false,
     spacing: Dp = TvDimensions.CardSpacing,
+    top: Dp = 9.dp,
+    bottom: Dp = 10.dp,
     contentType: (T) -> Any? = { null },
     trailing: (@Composable RowScope.() -> Unit)? = null,
     itemContent: @Composable (T) -> Unit,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
-        TvShelfTitle(title = title, subtitle = subtitle, trailing = trailing)
+        TvShelfTitle(title = title, subtitle = subtitle, showChevron = showChevron, trailing = trailing)
         TvRow(
             items = items,
             key = key,
             spacing = spacing,
+            top = top,
+            bottom = bottom,
             contentType = contentType,
         ) { _, item ->
             itemContent(item)

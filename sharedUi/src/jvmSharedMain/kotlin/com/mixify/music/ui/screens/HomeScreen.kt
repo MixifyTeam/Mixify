@@ -110,7 +110,6 @@ import com.mixify.music.ui.player.MeshPalette
 /** How far the Listen now heading and feed sit above the shared top inset. */
 private val HOME_TITLE_LIFT = 28.dp
 
-private const val RECENTS_TITLE = "Recents"
 private const val RECENT_TRACKS_PER_COLUMN = 4
 
 private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Boolean {
@@ -176,7 +175,24 @@ fun HomeScreen(
     onMoodsShowAll: () -> Unit = {},
     /** Whether the Top Picks and mood artwork may animate — see [LocalArtworkMotion]. */
     artworkMotion: Boolean = true,
+    /** Seasonal annual Replay promotion on Home, or null outside the promotion window. */
+    annualReplay: (@Composable () -> Unit)? = null,
+    speedDial: Boolean = false,
+    speedDialFallbackItems: List<ShelfItem> = emptyList(),
+    hideRecents: Boolean = false,
+    hideVideosFromHome: Boolean = false,
+    replaceMusicVideos: Boolean = false,
+    hideTopPicks: Boolean = false,
+    hideFindYourMood: Boolean = false,
+    hideCategoryChips: Boolean = false,
+    squareVideoThumbnails: Boolean = false,
+    hiddenHomeSections: Set<String> = emptySet(),
+    homeSectionOrder: List<String> = HomeSectionIds.DEFAULT_ORDER,
 ) {
+    val effectiveHideTopPicks = hideTopPicks || HomeSectionIds.TOP_PICKS in hiddenHomeSections
+    val effectiveHideRecents = hideRecents || HomeSectionIds.RECENTS in hiddenHomeSections
+    val effectiveHideFindYourMood = hideFindYourMood || HomeSectionIds.FIND_YOUR_MOOD in hiddenHomeSections
+
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
     CompositionLocalProvider(
@@ -208,7 +224,7 @@ fun HomeScreen(
             },
         ) {
             if (title != null) {
-                item { HomeTitle(title) }
+                item { HomeTitle(title, annualReplay = annualReplay) }
             }
             if (!signedIn && onSignIn != null) {
                 item {
@@ -221,22 +237,22 @@ fun HomeScreen(
                     )
                 }
             }
-            if (onTopPickClick != null) {
-                when {
-                    !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
-                        TopPicksShelf(
-                            picks = topPicks,
-                            listenerName = listenerName,
-                            onClick = onTopPickClick,
-                            onLongPress = onTopPickLongPress,
-                        )
-                    }
-                    topPicks == null && topPicksLoading -> topPicksSkeleton()
-                }
-            }
             when (state) {
                 is UiState.Loading -> {
-                    if (recentlyPlayedLoading) {
+                    if (onTopPickClick != null && !effectiveHideTopPicks) {
+                        when {
+                            !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                                TopPicksShelf(
+                                    picks = topPicks,
+                                    listenerName = listenerName,
+                                    onClick = onTopPickClick,
+                                    onLongPress = onTopPickLongPress,
+                                )
+                            }
+                            topPicks == null && topPicksLoading -> topPicksSkeleton()
+                        }
+                    }
+                    if (recentlyPlayedLoading && !effectiveHideRecents) {
                         recentlyPlayedSkeleton()
                         // Recents owns the leading layout while its request is
                         // pending, so the feed behind it starts with ordinary
@@ -246,25 +262,82 @@ fun HomeScreen(
                         feedSkeleton(firstIsHero = leadHero)
                     }
                 }
-                is UiState.Error -> item {
-                    MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                is UiState.Error -> {
+                    if (onTopPickClick != null && !effectiveHideTopPicks) {
+                        when {
+                            !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                                TopPicksShelf(
+                                    picks = topPicks,
+                                    listenerName = listenerName,
+                                    onClick = onTopPickClick,
+                                    onLongPress = onTopPickLongPress,
+                                )
+                            }
+                            topPicks == null && topPicksLoading -> topPicksSkeleton()
+                        }
+                    }
+                    item {
+                        MessageState(state.message, actionLabel = stringResource(Res.string.retry), onAction = onRetry)
+                    }
                 }
                 is UiState.Success -> {
-                    if (recentlyPlayedLoading) {
+                    val speedDialShelf = if (speedDial) {
+                        pickSpeedDialShelf(
+                            shelves = state.data,
+                            hiddenHomeSections = hiddenHomeSections,
+                            hideRecents = effectiveHideRecents,
+                            fallbackItems = speedDialFallbackItems,
+                        )
+                    } else {
+                        null
+                    }
+                    if (speedDialShelf != null) {
+                        item(key = "speed-dial") {
+                            SpeedDialShelf(
+                                shelf = speedDialShelf,
+                                onItemClick = { item -> onItemClick(item, speedDialShelf.title) },
+                                onItemLongPress = onItemLongPress,
+                                currentSong = currentSong,
+                                isPlaying = isPlaying,
+                            )
+                        }
+                    }
+                    if (recentlyPlayedLoading && !effectiveHideRecents) {
                         recentlyPlayedSkeleton()
                     }
-                    // The loading skeleton already owns the hero slot. Until
-                    // Recently Played lands, every real shelf must retain its
-                    // compact-card layout instead of briefly becoming a hero.
-                    itemsIndexedShelves(
-                        shelves = state.data,
+                    val showTopPicksEntry = onTopPickClick != null && !effectiveHideTopPicks &&
+                        (!topPicks.isNullOrEmpty() || (topPicks == null && topPicksLoading))
+                    val showMoodsEntry = onMoodClick != null && !effectiveHideFindYourMood
+                    val remainingShelves = if (speedDialShelf != null) {
+                        state.data.filterNot { it === speedDialShelf }
+                    } else {
+                        state.data
+                    }
+                    val entries = organizeHomeEntries(
+                        shelves = remainingShelves,
+                        showTopPicks = showTopPicksEntry,
+                        showMoods = showMoodsEntry,
+                        hideRecents = effectiveHideRecents,
+                        hideVideosFromHome = hideVideosFromHome,
+                        hiddenHomeSections = hiddenHomeSections,
+                        homeSectionOrder = homeSectionOrder,
+                    )
+                    homeFeedEntries(
+                        entries = entries,
+                        topPicks = topPicks,
+                        topPicksLoading = topPicksLoading,
+                        listenerName = listenerName,
+                        onTopPickClick = onTopPickClick,
+                        onTopPickLongPress = onTopPickLongPress,
                         onMoodClick = onMoodClick,
                         onMoodsShowAll = onMoodsShowAll,
                         onItemClick = onItemClick,
                         onItemLongPress = onItemLongPress,
                         currentSong = currentSong,
                         isPlaying = isPlaying,
-                        firstIsHero = leadHero && !recentlyPlayedLoading,
+                        firstIsHero = leadHero && !recentlyPlayedLoading && !effectiveHideRecents && speedDialShelf == null,
+                        replaceMusicVideos = replaceMusicVideos,
+                        squareVideoThumbnails = squareVideoThumbnails,
                     )
                     if (loadingMore) feedMoreSkeleton()
                 }
@@ -295,55 +368,304 @@ fun HomeScreen(
     }
 }
 
-/**
- * Recents mirrors the artist page's top-tracks pager. Any other lead shelf keeps
- * Apple's full-bleed treatment, while the remaining shelves use square cards.
- */
-private fun androidx.compose.foundation.lazy.LazyListScope.itemsIndexedShelves(
+object HomeSectionIds {
+    const val TOP_PICKS = "top_picks"
+    const val RECENTS = "recents"
+    const val ALBUMS_SINGLES = "albums_singles"
+    const val FIND_YOUR_MOOD = "find_your_mood"
+    const val MUSIC_VIDEOS = "music_videos"
+    const val TRENDING = "trending"
+    const val NEW_MUSIC_VIDEOS = "new_music_videos"
+    const val LISTEN_AGAIN = "listen_again"
+
+    val DEFAULT_ORDER = listOf(
+        TOP_PICKS,
+        RECENTS,
+        ALBUMS_SINGLES,
+        FIND_YOUR_MOOD,
+        MUSIC_VIDEOS,
+        TRENDING,
+        NEW_MUSIC_VIDEOS,
+        LISTEN_AGAIN,
+    )
+}
+
+internal sealed interface HomeFeedEntry {
+    val sectionId: String?
+
+    data object TopPicks : HomeFeedEntry {
+        override val sectionId: String = HomeSectionIds.TOP_PICKS
+    }
+
+    data object FindYourMood : HomeFeedEntry {
+        override val sectionId: String = HomeSectionIds.FIND_YOUR_MOOD
+    }
+
+    data class ShelfItemEntry(val shelf: HomeShelf) : HomeFeedEntry {
+        override val sectionId: String? = shelf.homeSectionId()
+    }
+}
+
+internal fun HomeShelf.homeSectionId(): String? {
+    val t = title.trim().lowercase(Locale.ROOT)
+    return when {
+        t == "recents" || t == "recently played" || t == "gần đây" || t == "最近" ->
+            HomeSectionIds.RECENTS
+        t == "listen again" || t == "speed dial" || t == "nghe lại" || t == "もう一度聴く" ->
+            HomeSectionIds.LISTEN_AGAIN
+        t == "albums & singles" || t == "new albums & singles" || t == "new releases" ||
+            t == "bản phát hành mới" || t == "最新リリース" ->
+            HomeSectionIds.ALBUMS_SINGLES
+        t == "new music videos" || t == "top music videos" ||
+            t == "video âm nhạc hàng đầu" || t == "人気のミュージック ビデオ" ->
+            HomeSectionIds.NEW_MUSIC_VIDEOS
+        t == "music videos" || t == "recommended music videos" ||
+            t == "video âm nhạc đề xuất" || t == "おすすめのミュージック ビデオ" ||
+            layout == ShelfLayout.VIDEO ->
+            HomeSectionIds.MUSIC_VIDEOS
+        t == "trending" || t.startsWith("trending ") || t == "thịnh hành" || t == "急上昇" ->
+            HomeSectionIds.TRENDING
+        else -> null
+    }
+}
+
+internal fun pickSpeedDialShelf(
     shelves: List<HomeShelf>,
+    hiddenHomeSections: Set<String>,
+    hideRecents: Boolean,
+    fallbackItems: List<ShelfItem> = emptyList(),
+): HomeShelf? {
+    val listenAgainHidden = HomeSectionIds.LISTEN_AGAIN in hiddenHomeSections
+    if (!listenAgainHidden) {
+        shelves.firstOrNull {
+            it.homeSectionId() == HomeSectionIds.LISTEN_AGAIN && it.items.isNotEmpty()
+        }?.let { return it }
+    }
+    if (!hideRecents) {
+        shelves.firstOrNull {
+            it.homeSectionId() == HomeSectionIds.RECENTS && it.items.isNotEmpty()
+        }?.let { return it }
+    }
+    if (fallbackItems.isNotEmpty()) {
+        return HomeShelf(
+            title = "Speed dial",
+            items = fallbackItems,
+        )
+    }
+    val visibleFallbackShelves = shelves.filter { shelf ->
+        val id = shelf.homeSectionId()
+        shelf.items.isNotEmpty() &&
+            (id == null || id !in hiddenHomeSections) &&
+            !(hideRecents && id == HomeSectionIds.RECENTS)
+    }
+    visibleFallbackShelves.firstOrNull {
+        val t = it.title.trim().lowercase(Locale.ROOT)
+        t == "quick picks" || t == "mixed for you" || t == "forgotten favorites" || t == "for you"
+    }?.let { return it }
+    return visibleFallbackShelves.firstOrNull { it.layout != ShelfLayout.VIDEO }
+        ?: visibleFallbackShelves.firstOrNull()
+}
+
+internal fun organizeHomeEntries(
+    shelves: List<HomeShelf>,
+    showTopPicks: Boolean,
+    showMoods: Boolean,
+    hideRecents: Boolean,
+    hideVideosFromHome: Boolean,
+    hiddenHomeSections: Set<String>,
+    homeSectionOrder: List<String>,
+): List<HomeFeedEntry> {
+    val visibleShelves = shelves.filterNot { shelf ->
+        val id = shelf.homeSectionId()
+        (hideVideosFromHome && shelf.layout == ShelfLayout.VIDEO) ||
+            (hideRecents && id == HomeSectionIds.RECENTS) ||
+            (id != null && id in hiddenHomeSections)
+    }
+
+    val base = buildList {
+        if (showTopPicks) add(HomeFeedEntry.TopPicks)
+        visibleShelves.firstOrNull()?.let { add(HomeFeedEntry.ShelfItemEntry(it)) }
+        if (showMoods) add(HomeFeedEntry.FindYourMood)
+        visibleShelves.drop(1).forEach { add(HomeFeedEntry.ShelfItemEntry(it)) }
+    }
+
+    if (homeSectionOrder == HomeSectionIds.DEFAULT_ORDER) return base
+
+    val orderIndex = homeSectionOrder.withIndex().associate { it.value to it.index }
+    val sortable = base.filter { it.sectionId != null }
+        .sortedBy { orderIndex[it.sectionId] ?: Int.MAX_VALUE }
+    var cursor = 0
+    return base.map { entry ->
+        if (entry.sectionId != null) sortable[cursor++] else entry
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.homeFeedEntries(
+    entries: List<HomeFeedEntry>,
+    topPicks: List<TopPick>?,
+    topPicksLoading: Boolean,
+    listenerName: String?,
+    onTopPickClick: ((TopPick, String) -> Unit)?,
+    onTopPickLongPress: ((TopPick) -> Unit)?,
+    onMoodClick: ((TopPickMood, String) -> Unit)?,
+    onMoodsShowAll: () -> Unit,
     onItemClick: (ShelfItem, String) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)?,
     currentSong: Song?,
     isPlaying: Boolean,
-    firstIsHero: Boolean = true,
-    onMoodClick: ((TopPickMood, String) -> Unit)? = null,
-    onMoodsShowAll: () -> Unit = {},
+    firstIsHero: Boolean,
+    replaceMusicVideos: Boolean,
+    squareVideoThumbnails: Boolean,
 ) {
-    shelves.forEachIndexed { index, shelf ->
-        // Find Your Mood follows the lead shelf, as on Apple Music's Home.
-        if (index == 1 && onMoodClick != null) {
-            item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+    val firstShelfEntry = entries.firstOrNull { it is HomeFeedEntry.ShelfItemEntry } as? HomeFeedEntry.ShelfItemEntry
+    entries.forEachIndexed { index, entry ->
+        when (entry) {
+            HomeFeedEntry.TopPicks -> {
+                if (onTopPickClick != null) {
+                    when {
+                        !topPicks.isNullOrEmpty() -> item(key = "top-picks") {
+                            TopPicksShelf(
+                                picks = topPicks,
+                                listenerName = listenerName,
+                                onClick = onTopPickClick,
+                                onLongPress = onTopPickLongPress,
+                            )
+                        }
+                        topPicks == null && topPicksLoading -> topPicksSkeleton()
+                    }
+                }
+            }
+            HomeFeedEntry.FindYourMood -> {
+                if (onMoodClick != null) {
+                    item(key = "find-your-mood") { FindYourMoodShelf(onMoodClick, onMoodsShowAll) }
+                }
+            }
+            is HomeFeedEntry.ShelfItemEntry -> {
+                val shelf = entry.shelf
+                item(key = "${shelf.title}:$index") {
+                    val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
+                    val isRecents = shelf.homeSectionId() == HomeSectionIds.RECENTS
+                    val isFirstShelf = entry === firstShelfEntry
+                    if ((shelf.layout == ShelfLayout.LIST && !isRecents) || isRecents) {
+                        RecentShelf(
+                            shelf = shelf,
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    } else if (isFirstShelf && firstIsHero && shelf.layout == ShelfLayout.CARDS) {
+                        HeroShelf(
+                            shelf = shelf,
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    } else if (shelf.layout == ShelfLayout.VIDEO && replaceMusicVideos) {
+                        Shelf(
+                            shelf = shelf.copy(layout = ShelfLayout.CARDS),
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    } else {
+                        Shelf(
+                            shelf = shelf,
+                            onItemClick = openItem,
+                            onItemLongPress = onItemLongPress,
+                            squareVideoThumbnails = squareVideoThumbnails,
+                            currentSong = currentSong,
+                            isPlaying = isPlaying,
+                        )
+                    }
+                }
+            }
         }
-        item(key = shelf.title + index) {
-            val openItem: (ShelfItem) -> Unit = { item -> onItemClick(item, shelf.title) }
-            // Listen again and Quick picks are lists on the web player, as
-            // Recents is here: one pager for all three.
-            if (shelf.layout == ShelfLayout.LIST ||
-                (index == 0 && shelf.title.equals(RECENTS_TITLE, ignoreCase = true))
+    }
+}
+
+private const val SPEED_DIAL_ROWS = 3
+
+/**
+ * Speed dial: "Listen again" shown as a compact 3-row horizontal-paging grid at
+ * the top of Home so favourite tracks and albums sit within one thumb reach.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SpeedDialShelf(
+    shelf: HomeShelf,
+    onItemClick: (ShelfItem) -> Unit,
+    onItemLongPress: ((ShelfItem) -> Unit)?,
+    currentSong: Song?,
+    isPlaying: Boolean,
+) {
+    Column(Modifier.padding(bottom = 26.dp)) {
+        SectionHeader(title = stringResource(Res.string.shelf_speed_dial))
+        val isCurrentItem = shelf.items.playingItemMatcher(currentSong)
+        BoxWithConstraints {
+            val usableWidth = (maxWidth - PAGE_GUTTER * 2).coerceAtLeast(240.dp)
+            val gap = 10.dp
+            val peek = 24.dp
+            val tileSize = ((usableWidth - gap * 2 - peek) / 3f).coerceIn(84.dp, 128.dp)
+            ShelfRow(
+                contentPadding = PaddingValues(horizontal = PAGE_GUTTER),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
-                RecentShelf(
-                    shelf = shelf,
-                    onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                )
-            } else if (index == 0 && firstIsHero && shelf.layout == ShelfLayout.CARDS) {
-                HeroShelf(
-                    shelf = shelf,
-                    onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                )
-            } else {
-                Shelf(
-                    shelf = shelf,
-                    onItemClick = openItem,
-                    onItemLongPress = onItemLongPress,
-                    currentSong = currentSong,
-                    isPlaying = isPlaying,
-                )
+                items(shelf.items.chunked(SPEED_DIAL_ROWS)) { column ->
+                    Column(
+                        modifier = Modifier.width(tileSize),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        column.forEach { item ->
+                            val onLongClick = onItemLongPress?.let { { it(item) } }
+                            val current = isCurrentItem(item)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .thumbnailBorder(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .longPressMenuClickable(
+                                        onClick = { onItemClick(item) },
+                                        onLongClick = onLongClick,
+                                    )
+                                    .contextClick(onLongClick),
+                            ) {
+                                AsyncImage(
+                                    model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                if (current && isPlaying) {
+                                    SearchPlayingBars(Modifier.align(Alignment.Center))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.BottomStart)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)),
+                                            ),
+                                        )
+                                        .padding(start = 8.dp, end = 8.dp, top = 18.dp, bottom = 7.dp),
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -537,7 +859,11 @@ internal fun getGreetingForTime(time: LocalDateTime): Pair<StringResource, Strin
  * Listen now's large heading, with the wordmark stacked above it.
  */
 @Composable
-private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
+private fun HomeTitle(
+    title: String,
+    annualReplay: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
     
@@ -573,8 +899,12 @@ private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
                 text = "Mixify",
                 fontSize = 26.sp,
                 fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+                color = MaterialTheme.colorScheme.onBackground,
             )
+            annualReplay?.let { badge ->
+                Spacer(Modifier.width(10.dp))
+                badge()
+            }
         }
         
         androidx.compose.material3.Text(
@@ -683,6 +1013,8 @@ internal fun localizeShelfTitle(title: String): String {
             trimmed.equals("Nghe lại", ignoreCase = true) ||
             trimmed.equals("もう一度聴く", ignoreCase = true) ->
             stringResource(Res.string.shelf_listen_again)
+        trimmed.equals("Speed dial", ignoreCase = true) ->
+            stringResource(Res.string.shelf_speed_dial)
         trimmed.equals("Mixed for you", ignoreCase = true) ||
             trimmed.equals("Dành riêng cho bạn", ignoreCase = true) ||
             trimmed.equals("ミックス", ignoreCase = true) ->
@@ -919,6 +1251,7 @@ internal fun Shelf(
     onItemClick: (ShelfItem) -> Unit,
     onItemLongPress: ((ShelfItem) -> Unit)? = null,
     leadingCard: (@Composable () -> Unit)? = null,
+    squareVideoThumbnails: Boolean = false,
     currentSong: Song? = null,
     isPlaying: Boolean = false,
 ) {
@@ -936,6 +1269,7 @@ internal fun Shelf(
                         item = item,
                         onClick = { onItemClick(item) },
                         onLongPress = onItemLongPress?.let { { it(item) } },
+                        square = squareVideoThumbnails,
                         isCurrent = isCurrentItem(item),
                         isPlaying = isCurrentItem(item) && isPlaying,
                     )
@@ -965,6 +1299,7 @@ fun VideoShelfCard(
     onClick: () -> Unit,
     onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier.width(VIDEO_CARD_WIDTH),
+    square: Boolean = false,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     titleColor: Color = MaterialTheme.colorScheme.onBackground,
@@ -979,7 +1314,7 @@ fun VideoShelfCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(VIDEO_ASPECT)
+                .aspectRatio(if (square) 1f else VIDEO_ASPECT)
                 .clip(RoundedCornerShape(12.dp))
                 .thumbnailBorder(RoundedCornerShape(12.dp))
                 .background(placeholderColor),

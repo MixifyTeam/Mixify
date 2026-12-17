@@ -26,6 +26,7 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException
 import org.schabi.newpipe.extractor.exceptions.PaidContentException
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException
@@ -41,29 +42,127 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-/**
- * Turns a videoId into a URL ExoPlayer can actually stream.
- *
- *  1. **InnerTubeX first.** Its live-benchmarked client catalog, cipher tiers
- *     and PoTokens decide which identity asks and unlock what it answers. See
- *     [InnerTubeXResolver].
- *
- *  2. **NewPipe as the failsafe.** It re-derives everything from the watch
- *     page, which is several hundred kilobytes of HTML Google rate-shapes under
- *     load, so it is kept off the hot path and reached only when InnerTubeX
- *     finds nothing. See [newPipeStream].
- *
- *  3. **Whether the URL is real.** A URL can be dead on arrival for reasons no
- *     amount of care predicts, so nothing is handed to the player, or cached,
- *     until bytes have been fetched from it. See [probe].
- */
+
+
+
+
+
+
+
+
+import com.metrolist.innertubex.extraction.StreamResolveException
+
 object StreamResolver {
+
+    class PermanentlyUnplayableException(reason: String) : IOException(reason)
+    class OfflineResolutionException(message: String, cause: Throwable? = null) : IOException(message, cause)
+    class NoAudioStreamsException(message: String = "Track unavailable: no audio streams") : IOException(message)
+
+    fun isDnsOrOfflineFailure(error: Throwable?): Boolean {
+        var cause: Throwable? = error
+        while (cause != null) {
+            if (cause is OfflineResolutionException ||
+                cause is java.net.UnknownHostException ||
+                cause is java.net.ConnectException ||
+                cause is java.net.NoRouteToHostException
+            ) {
+                return true
+            }
+            cause = cause.cause
+        }
+        return false
+    }
+
+    fun shouldRetryUnreachableClient(
+        elapsedMs: Long,
+        profileId: String,
+        retriedUnreachable: MutableSet<String>,
+    ): Boolean = elapsedMs < FAST_UNREACHABLE_RETRY_CEILING_MS && retriedUnreachable.add(profileId)
+
+    private const val FAST_UNREACHABLE_RETRY_CEILING_MS = 1_500L
+    private const val URL_EXPIRY_LEEWAY_SEC = 300L
+
+    fun classifyPermanentFailure(
+        error: Throwable,
+        innerTubeXReason: StreamResolveException.Reason? = null,
+        signedIn: Boolean = Innertube.cookie != null,
+    ): String? {
+        permanentReason(error, signedIn)?.let { return it }
+        val noAudio = hasCause<NoAudioStreamsException>(error)
+        if (!noAudio) return null
+        return when (innerTubeXReason) {
+            StreamResolveException.Reason.AGE_RESTRICTED ->
+                if (!signedIn) "This track is age-restricted. Sign in to YouTube to play it."
+                else "YouTube will not serve this age-restricted track to this app."
+            StreamResolveException.Reason.UNAVAILABLE -> "This track is unavailable on YouTube"
+            StreamResolveException.Reason.EXPLICIT_UNSUPPORTED -> "This track is unavailable for playback"
+            StreamResolveException.Reason.NO_PLAYABLE_STREAM -> "No playable audio stream is available for this track"
+            else -> null
+        }
+    }
+
+    private fun permanentReason(e: Throwable, signedIn: Boolean = Innertube.cookie != null): String? = when (e) {
+        is PermanentlyUnplayableException -> e.message ?: "This track cannot be played"
+        is AgeRestrictedContentException ->
+            if (!signedIn) "This track is age-restricted. Sign in to YouTube to play it."
+            else "YouTube will not serve this age-restricted track to this app."
+        is GeographicRestrictionException -> "This track isn't available in your country"
+        is UnsupportedContentInCountryException -> "This track isn't available in your country"
+        is PaidContentException -> "This track is paid content"
+        is AccountTerminatedException -> "Uploader's YouTube account has been terminated"
+        is ContentNotAvailableException -> {
+            val msg = e.message.orEmpty()
+            if (msg.contains("bot", ignoreCase = true) || msg.contains("try again", ignoreCase = true)) {
+                null
+            } else {
+                msg.ifBlank { "Track is unplayable" }
+            }
+        }
+        else -> null
+    }
+
+    fun isUrlExpired(
+        url: String,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+    ): Boolean {
+        val expireSec = url.toHttpUrlOrNull()?.queryParameter("expire")?.toLongOrNull() ?: return false
+        return expireSec <= nowEpochSec + URL_EXPIRY_LEEWAY_SEC
+    }
+
+    private inline fun <reified T : Throwable> hasCause(error: Throwable?): Boolean {
+        var cause = error
+        var depth = 0
+        while (cause != null && depth++ < 8) {
+            if (cause is T) return true
+            cause = cause.cause?.takeIf { it !== cause }
+        }
+        return false
+    }
     /** The bitrate ceiling in force — the phone's quality setting for the connection it is on. */
     @Volatile
     var maxKbps: () -> Int = { Int.MAX_VALUE }
 
+    /**
+     * Whether the listener says their account has YouTube Premium and wants
+     * its higher Opus rung — see [InnerTubeXResolver.extract]'s `premium`.
+     */
+    @Volatile
+    var premiumAudio: () -> Boolean = { false }
 
-    private const val TAG = "Mixify"
+    /** Reports whether the device currently lacks internet connectivity (injected by the app). */
+    @Volatile
+    var isOffline: () -> Boolean = { false }
+
+    /**
+     * Drops the remembered stream URLs, so the next play of a track resolves
+     * afresh — for a setting that changes which stream a resolve picks.
+     */
+    fun forgetResolved() {
+        recent.clear()
+    }
+
+
+private const val TAG = "Mixify"
 
     /** Past this, an extractor fetch is worth flagging rather than just noting. */
     private const val SLOW_FETCH_MS = 2000L
@@ -101,6 +200,9 @@ object StreamResolver {
             // returning nothing.
             if (NEXT_ENDPOINT in request.url()) {
                 return Response(200, "OK", emptyMap(), EMPTY_NEXT_RESPONSE, request.url())
+            }
+            if (isOffline()) {
+                throw OfflineResolutionException("No internet connection. Connect to the internet to play this song.")
             }
             val builder = okhttp3.Request.Builder()
                 .method(request.httpMethod(), request.dataToSend()?.toRequestBody())
@@ -308,8 +410,7 @@ object StreamResolver {
      * [PlaybackService][com.mixify.music.playback.PlaybackService]'s load-error
      * policy and `recoverFrom`.
      */
-    class PermanentlyUnplayableException(reason: String) : IOException(reason)
-
+    
     /**
      * Tracks that have already failed for a reason retrying cannot fix, and
      * until when.
@@ -505,7 +606,7 @@ object StreamResolver {
         val skip = mutableSetOf<String>()
         repeat(INNERTUBEX_ATTEMPTS) { attempt ->
             val found = try {
-                InnerTubeXResolver.extract(videoId, maxKbps, skip, requireM4a, uploaded)
+                InnerTubeXResolver.extract(videoId, maxKbps, skip, requireM4a, uploaded, premiumAudio())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -538,7 +639,7 @@ object StreamResolver {
     private suspend fun askAsUpload(videoId: String, maxKbps: Int, requireM4a: Boolean): Stream? {
         TrackLog.d(TAG, "first stream for $videoId was refused; asking as an upload")
         val found = try {
-            InnerTubeXResolver.extract(videoId, maxKbps, emptySet(), requireM4a, uploaded = true)
+            InnerTubeXResolver.extract(videoId, maxKbps, emptySet(), requireM4a, uploaded = true, premium = premiumAudio())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -792,6 +893,14 @@ object StreamResolver {
      */
     suspend fun signatureTimestamp(videoId: String): Int? {
         cachedSignatureTimestamp?.let { return it }
+        // NewPipe fetches the player script through the downloader [init]
+        // installs. Every other caller has already been through [resolve] or
+        // [downloadStream] by the time it gets here, which hid that this one
+        // never touched it. With Direct Source Stream a track plays from an
+        // addon and YouTube is never resolved at all, so the parse failed
+        // with no downloader, the tracker never got a timestamp, and no play
+        // reached the account's history.
+        init
         return runCatching {
             jsPlayerManager { YoutubeJavaScriptPlayerManager.getSignatureTimestamp(videoId) }
         }
@@ -851,7 +960,10 @@ object StreamResolver {
             length != null -> "bytes=$start-${length - 1}"
             else -> "bytes=$start-"
         }
-        val builder = okhttp3.Request.Builder().url(url)
+        if (isOffline()) {
+                throw OfflineResolutionException("No internet connection. Connect to the internet to play this song.")
+            }
+            val builder = okhttp3.Request.Builder().url(url)
             .header("Range", range)
         val sentHeaders = mediaHeadersFor(url)
         sentHeaders.forEach { (name, value) -> builder.header(name, value) }
@@ -1225,7 +1337,11 @@ object StreamResolver {
     /** Enough for the queue in hand; this is a latency cache, not a store. */
     private const val MAX_REMEMBERED = 32
 
-    private fun remember(videoId: String, url: String) {
+    fun invalidate(videoId: String) {
+        recent.remove(videoId)
+    }
+
+    fun remember(videoId: String, url: String) {
         if (recent.size >= MAX_REMEMBERED) {
             val cutoff = MonotonicClock.nowMs() - URL_TTL_MS
             recent.entries.removeAll { it.value.at < cutoff }

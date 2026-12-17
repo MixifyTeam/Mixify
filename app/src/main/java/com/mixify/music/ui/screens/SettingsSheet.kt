@@ -2,6 +2,7 @@ package com.mixify.music.ui.screens
 
 import com.mixify.music.ui.icons.SfIcons
 import com.mixify.music.wear.WatchInstaller
+import android.Manifest
 import android.content.Context
 import androidx.annotation.StringRes
 import android.content.Intent
@@ -157,6 +158,7 @@ import com.mixify.music.data.LocalMediaRepository
 import com.mixify.music.data.NerdStats
 import com.mixify.music.data.scrobbling.LastFM
 import com.mixify.music.data.listentogether.ListenTogether
+import com.mixify.music.data.listentogether.ListenTogetherChatNotifications
 import com.mixify.music.data.settings.AppSettings
 import com.mixify.music.data.settings.OutputPcmMode
 import com.mixify.music.data.settings.BitPerfectMode
@@ -169,9 +171,16 @@ import com.mixify.music.data.settings.AudioQuality
 import com.mixify.music.data.settings.DownloadQuality
 import com.mixify.music.data.settings.ThemeMode
 import com.mixify.music.data.settings.AppFont
+import com.mixify.music.data.settings.LockScreenStyle
 import com.mixify.music.data.stats.Backup
 import com.mixify.music.playback.AudioCache
+import com.mixify.music.sharedui.resources.Res as SharedRes
+import com.mixify.music.sharedui.resources.show_jump_to_most_replayed
+import com.mixify.music.sharedui.resources.show_jump_to_most_replayed_subtitle
+import com.mixify.music.sharedui.resources.show_playback_heatmap
+import com.mixify.music.sharedui.resources.show_playback_heatmap_subtitle
 import com.mixify.music.ui.player.fullBleedArtworkAvailable
+import org.jetbrains.compose.resources.stringResource as sharedStringResource
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -195,6 +204,7 @@ fun SettingsScreen(
     onAccountScrobbling: () -> Unit,
     onEqualizer: () -> Unit,
     onOpenReplay: () -> Unit,
+    onCustomizeHome: () -> Unit,
     onLyricsSources: () -> Unit,
     onTranslationLanguage: () -> Unit,
     onSources: () -> Unit,
@@ -242,6 +252,8 @@ fun SettingsScreen(
     val spatialAudio by AppSettings.spatialAudio.collectAsStateWithLifecycle()
     val nerdStats by AppSettings.showNerdStats.collectAsStateWithLifecycle()
     val listenTogetherButton by AppSettings.showListenTogetherButton.collectAsStateWithLifecycle()
+    val listenTogetherChatNotifications by AppSettings.listenTogetherChatNotifications.collectAsStateWithLifecycle()
+    val listenTogetherChatPreviews by AppSettings.listenTogetherChatPreviews.collectAsStateWithLifecycle()
     val shareLiveListeningStatus by AppSettings.shareLiveListeningStatus.collectAsStateWithLifecycle()
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
@@ -260,6 +272,8 @@ fun SettingsScreen(
     val translationLanguage by AppSettings.translationLanguage.collectAsStateWithLifecycle()
     val theme by AppSettings.themeMode.collectAsStateWithLifecycle()
     val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
+    val customLockScreen by AppSettings.customLockScreen.collectAsStateWithLifecycle()
+    val lockScreenStyle by AppSettings.lockScreenStyle.collectAsStateWithLifecycle()
     val sessionId by AppSettings.audioSessionId.collectAsStateWithLifecycle()
     val outputPcmMode by AppSettings.outputPcmMode.collectAsStateWithLifecycle()
     val preferUsbDac by AppSettings.preferUsbDac.collectAsStateWithLifecycle()
@@ -282,12 +296,22 @@ fun SettingsScreen(
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
     val stopOnTaskRemoved by AppSettings.stopOnTaskRemoved.collectAsStateWithLifecycle()
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
+    val showPlaybackHeatmap by AppSettings.showPlaybackHeatmap.collectAsStateWithLifecycle()
+    val showJumpToMostReplayed by AppSettings.showJumpToMostReplayed.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
     val smartVersionAlignment by AppSettings.smartVersionAlignment.collectAsStateWithLifecycle()
+    val speedDial by AppSettings.speedDial.collectAsStateWithLifecycle()
+    val replaceMusicVideos by AppSettings.replaceMusicVideos.collectAsStateWithLifecycle()
+    val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
+    val hideVideosFromHome by AppSettings.hideVideosFromHome.collectAsStateWithLifecycle()
+    val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
+    val hideFindYourMood by AppSettings.hideFindYourMood.collectAsStateWithLifecycle()
+    val hideCategoryChips by AppSettings.hideCategoryChips.collectAsStateWithLifecycle()
+    val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
     val filterNonMusicAudio by AppSettings.filterNonMusicAudio.collectAsStateWithLifecycle()
     val localMusicFolderUri by AppSettings.localMusicFolderUri.collectAsStateWithLifecycle()
     val highPerformanceMode by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
@@ -323,6 +347,7 @@ fun SettingsScreen(
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
     val party by ListenTogether.state.collectAsStateWithLifecycle()
+    val partyChat by ListenTogether.chatState.collectAsStateWithLifecycle()
 
     // Filters the rows below — see [SettingsSearch]. Blank shows everything,
     // exactly as if the field weren't there.
@@ -397,7 +422,21 @@ fun SettingsScreen(
     }
     var showListenBrainzTokenDialog by remember { mutableStateOf(false) }
     var showLastfmLoginDialog by remember { mutableStateOf(false) }
+    var showLockScreenSetupSheet by remember { mutableStateOf(false) }
     val scrobbleScope = rememberCoroutineScope()
+    val chatNotificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Refusing only disables system tray alerts while in-app banners continue to work. */ }
+    val toggleChatNotifications: (Boolean) -> Unit = { enabled ->
+        AppSettings.setListenTogetherChatNotifications(enabled)
+        if (!enabled) {
+            ListenTogetherChatNotifications.dismissBanner()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !ListenTogetherChatNotifications.hasPostNotificationsPermission(context)
+        ) {
+            chatNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val version = remember(context) {
         runCatching {
@@ -474,7 +513,13 @@ fun SettingsScreen(
                         subtitle = party.code?.let {
                             stringResource(R.string.listen_together_in_party, it)
                         } ?: stringResource(R.string.listen_together_subtitle),
-                        badge = party.members.size.takeIf { party.inParty && it > 1 }?.toString(),
+                        badge = when {
+                            party.inParty && partyChat.unreadCount > 0 ->
+                                stringResource(R.string.listen_together_chat_unread, partyChat.unreadCount)
+                            party.inParty && party.members.size > 1 ->
+                                party.members.size.toString()
+                            else -> null
+                        },
                         onClick = onListenTogether,
                     )
                 }
@@ -593,6 +638,103 @@ fun SettingsScreen(
         // does this minute cost"; these answer "what am I keeping, and when may
         // it be fetched" — and those two questions only make sense read
         // together, which is what puts them side by side here.
+        if (shows(SettingsCategory.CONTENT_PREFERENCES)) SearchableSettingsGroup(
+            search,
+            header = stringResource(R.string.content_preferences),
+        ) {
+            val customizeTitle = stringResource(R.string.customize_home)
+            row(customizeTitle, "home", "sections", "reorder", divided = false) {
+                SettingsRow(
+                    icon = SfIcons.CustomizeHome,
+                    title = customizeTitle,
+                    subtitle = stringResource(R.string.customize_home_subtitle),
+                    onClick = onCustomizeHome,
+                )
+            }
+            fun contentToggle(
+                title: String,
+                subtitle: String? = null,
+                checked: Boolean,
+                onCheckedChange: (Boolean) -> Unit,
+                keywords: Array<out String>,
+                icon: ImageVector = SfIcons.HomeContent,
+            ) {
+                row(title, *keywords) {
+                    SettingsRow(
+                        icon = icon,
+                        title = title,
+                        subtitle = subtitle,
+                        trailing = {
+                            IosSwitch(
+                                checked = checked,
+                                onCheckedChange = onCheckedChange,
+                            )
+                        },
+                        onClick = { onCheckedChange(!checked) },
+                    )
+                }
+            }
+            contentToggle(
+                stringResource(R.string.speed_dial),
+                stringResource(R.string.speed_dial_subtitle),
+                speedDial,
+                AppSettings::setSpeedDial,
+                arrayOf("listen again", "grid"),
+                icon = SfIcons.SpeedDial,
+            )
+            contentToggle(
+                stringResource(R.string.replace_music_videos),
+                stringResource(R.string.replace_music_videos_subtitle),
+                replaceMusicVideos,
+                AppSettings::setReplaceMusicVideos,
+                arrayOf("video", "audio", "tracks"),
+                icon = SfIcons.MusicNote,
+            )
+            contentToggle(
+                stringResource(R.string.hide_recents),
+                checked = hideRecents,
+                onCheckedChange = AppSettings::setHideRecents,
+                keywords = arrayOf("recent", "history"),
+                icon = SfIcons.History,
+            )
+            contentToggle(
+                stringResource(R.string.hide_videos_from_home),
+                checked = hideVideosFromHome,
+                onCheckedChange = AppSettings::setHideVideosFromHome,
+                keywords = arrayOf("video", "home"),
+                icon = SfIcons.VideoOff,
+            )
+            contentToggle(
+                stringResource(R.string.hide_top_picks),
+                checked = hideTopPicks,
+                onCheckedChange = AppSettings::setHideTopPicks,
+                keywords = arrayOf("top picks", "recommendations"),
+                icon = SfIcons.AutoAwesome,
+            )
+            contentToggle(
+                stringResource(R.string.hide_find_your_mood),
+                checked = hideFindYourMood,
+                onCheckedChange = AppSettings::setHideFindYourMood,
+                keywords = arrayOf("mood", "activities"),
+                icon = SfIcons.Mood,
+            )
+            contentToggle(
+                stringResource(R.string.hide_category_chips),
+                checked = hideCategoryChips,
+                onCheckedChange = AppSettings::setHideCategoryChips,
+                keywords = arrayOf("chips", "categories"),
+                icon = SfIcons.Label,
+            )
+            contentToggle(
+                stringResource(R.string.square_video_thumbnails),
+                stringResource(R.string.square_video_thumbnails_subtitle),
+                squareVideoThumbnails,
+                AppSettings::setSquareVideoThumbnails,
+                arrayOf("square", "thumbnail", "video"),
+                icon = SfIcons.SquareVideo,
+            )
+        }
+
         if (shows(SettingsCategory.DOWNLOADS)) SearchableSettingsGroup(search, header = stringResource(R.string.downloads)) {
             val downloadQualityTitle = stringResource(R.string.download_quality)
             row(downloadQualityTitle, "offline", "lossless") {
@@ -893,6 +1035,29 @@ fun SettingsScreen(
                     )
                 }
             }
+            val showHeatmapTitle = sharedStringResource(SharedRes.string.show_playback_heatmap)
+            val jumpButtonTitle = sharedStringResource(SharedRes.string.show_jump_to_most_replayed)
+            row(showHeatmapTitle, jumpButtonTitle, "heatmap", "most replayed", "graph", "seekbar", "player", "replays", "jump") {
+                SettingsRow(
+                    icon = SfIcons.ShowChart,
+                    title = showHeatmapTitle,
+                    subtitle = sharedStringResource(SharedRes.string.show_playback_heatmap_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = showPlaybackHeatmap,
+                            onCheckedChange = AppSettings::setShowPlaybackHeatmap,
+                        )
+                    },
+                    onClick = { AppSettings.setShowPlaybackHeatmap(!showPlaybackHeatmap) },
+                )
+                SettingsSubRow(
+                    title = jumpButtonTitle,
+                    subtitle = sharedStringResource(SharedRes.string.show_jump_to_most_replayed_subtitle),
+                    checked = showJumpToMostReplayed,
+                    enabled = showPlaybackHeatmap,
+                    onCheckedChange = AppSettings::setShowJumpToMostReplayed,
+                )
+            }
         }
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
@@ -915,6 +1080,54 @@ fun SettingsScreen(
                     value = appFont.localizedLabel(),
                     onClick = { onOpenChoice(SettingsChoiceKind.FONT) },
                 )
+            }
+            val customLockScreenTitle = stringResource(R.string.custom_lock_screen)
+            row(customLockScreenTitle, "lock screen", "player", "music") {
+                val toggleLockScreen: (Boolean) -> Unit = { enabled ->
+                    AppSettings.setCustomLockScreen(enabled)
+                    if (enabled) {
+                        showLockScreenSetupSheet = true
+                    }
+                }
+                SettingsRow(
+                    icon = SfIcons.Lock,
+                    title = customLockScreenTitle,
+                    subtitle = stringResource(R.string.custom_lock_screen_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = customLockScreen,
+                            onCheckedChange = toggleLockScreen,
+                        )
+                    },
+                    onClick = { toggleLockScreen(!customLockScreen) },
+                )
+                if (customLockScreen) {
+                    RowDivider()
+                    SettingsRow(
+                        icon = SfIcons.Settings,
+                        title = stringResource(R.string.lock_setup_title),
+                        subtitle = stringResource(R.string.lock_setup_subtitle),
+                        onClick = { showLockScreenSetupSheet = true },
+                    )
+                }
+            }
+            if (customLockScreen) {
+                val lockScreenStyleTitle = stringResource(R.string.lock_screen_style)
+                row(lockScreenStyleTitle, "lock screen", "style", "fullscreen", "notification") {
+                    SettingsRow(
+                        icon = SfIcons.Fullscreen,
+                        title = lockScreenStyleTitle,
+                    )
+                    SegmentedControl(
+                        options = listOf(
+                            stringResource(R.string.lock_screen_style_fullscreen),
+                            stringResource(R.string.lock_screen_style_notification_bar),
+                        ),
+                        selectedIndex = LockScreenStyle.entries.indexOf(lockScreenStyle),
+                        onSelect = { AppSettings.setLockScreenStyle(LockScreenStyle.entries[it]) },
+                        modifier = Modifier.padding(start = ROW_INSET, end = ROW_INSET, bottom = 14.dp),
+                    )
+                }
             }
             val reduceAnimationTitle = stringResource(R.string.reduce_animation)
             row(reduceAnimationTitle, "motion") {
@@ -1484,6 +1697,47 @@ fun SettingsScreen(
                     onClick = { AppSettings.setShowListenTogetherButton(!listenTogetherButton) },
                 )
             }
+            val chatNotifTitle = stringResource(R.string.listen_together_chat_notif_enabled)
+            row(chatNotifTitle, "listen together", "party", "chat", "notification", "messages", "alerts") {
+                SettingsRow(
+                    icon = SfIcons.Translate,
+                    title = chatNotifTitle,
+                    subtitle = stringResource(R.string.listen_together_chat_notif_enabled_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = listenTogetherChatNotifications,
+                            onCheckedChange = toggleChatNotifications,
+                        )
+                    },
+                    onClick = { toggleChatNotifications(!listenTogetherChatNotifications) },
+                )
+            }
+            val chatPreviewsTitle = stringResource(R.string.listen_together_chat_notif_previews)
+            row(chatPreviewsTitle, "listen together", "party", "chat", "notification", "preview", "privacy", "lock screen") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = chatPreviewsTitle,
+                    subtitle = stringResource(R.string.listen_together_chat_notif_previews_subtitle),
+                    enabled = listenTogetherChatNotifications,
+                    trailing = {
+                        IosSwitch(
+                            checked = listenTogetherChatPreviews,
+                            onCheckedChange = AppSettings::setListenTogetherChatPreviews,
+                            enabled = listenTogetherChatNotifications,
+                        )
+                    },
+                    onClick = { AppSettings.setListenTogetherChatPreviews(!listenTogetherChatPreviews) },
+                )
+            }
+            val chatSoundSettingsTitle = stringResource(R.string.listen_together_chat_notif_sound_settings)
+            row(chatSoundSettingsTitle, "listen together", "party", "chat", "notification", "sound", "vibration", "channel") {
+                SettingsRow(
+                    icon = SfIcons.VolumeUp,
+                    title = chatSoundSettingsTitle,
+                    subtitle = stringResource(R.string.listen_together_chat_notif_sound_settings_subtitle),
+                    onClick = { ListenTogetherChatNotifications.openChannelNotificationSettings(context) },
+                )
+            }
             val shareLiveListeningStatusTitle = "Share anonymous live listening status"
             row(shareLiveListeningStatusTitle, "live", "counter", "listening now", "status") {
                 SettingsRow(
@@ -1544,23 +1798,7 @@ fun SettingsScreen(
                     onClick = { AppSettings.setHideSongStatus(!hideSongStatus) },
                 )
             }
-        }
 
-        if (shows(SettingsCategory.LANGUAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.language)) {
-            val appLanguageTitle = stringResource(R.string.app_language)
-            row(appLanguageTitle, "locale", "translate") {
-                val selectedLanguage = AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag()
-                    ?: Locale.getDefault().toLanguageTag()
-                SettingsRow(
-                    icon = SfIcons.Language,
-                    title = appLanguageTitle,
-                    subtitle = stringResource(languageDisplayNameRes(selectedLanguage)),
-                    onClick = onAppLanguage,
-                )
-            }
-        }
-
-        if (shows(SettingsCategory.ADVANCED)) SearchableSettingsGroup(search, header = stringResource(R.string.advanced_options)) {
             val smartAlignmentTitle = stringResource(R.string.smart_version_alignment)
             row(smartAlignmentTitle, "alignment", "sync", "waveform", "video", "audio", "skit", "intro") {
                 SettingsRow(
@@ -1615,29 +1853,13 @@ fun SettingsScreen(
                                 .padding(vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // A glass foreground holds the finished icon in its own shape on the
-                            // central 72 of 108 dp: scaled 1.5× it fills the tile as designed.
-                            // Only the default goes through an adaptive mask.
-                            val preview = option.previewRes
-                            if (preview == null) {
-                                AndroidView(
-                                    factory = { ctx ->
-                                        android.widget.ImageView(ctx).apply { setImageResource(option.iconRes) }
-                                    },
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .clip(RoundedCornerShape(22.dp)),
-                                )
-                            } else {
-                                Image(
-                                    painter = painterResource(preview),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(68.dp)
-                                        .scale(1.5f),
-                                )
-                            }
+                            // The new 512px preview images are pre-composed with backgrounds and shapes.
+                            Image(
+                                painter = painterResource(option.previewRes),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(68.dp),
+                            )
                             Text(
                                 text = stringResource(option.labelRes),
                                 textAlign = TextAlign.Center,
@@ -1653,6 +1875,22 @@ fun SettingsScreen(
                 }
             }
         }
+
+        if (shows(SettingsCategory.LANGUAGE)) SearchableSettingsGroup(search, header = stringResource(R.string.language)) {
+            val appLanguageTitle = stringResource(R.string.app_language)
+            row(appLanguageTitle, "locale", "translate") {
+                val selectedLanguage = AppCompatDelegate.getApplicationLocales().get(0)?.toLanguageTag()
+                    ?: Locale.getDefault().toLanguageTag()
+                SettingsRow(
+                    icon = SfIcons.Language,
+                    title = appLanguageTitle,
+                    subtitle = stringResource(languageDisplayNameRes(selectedLanguage)),
+                    onClick = onAppLanguage,
+                )
+            }
+        }
+
+
 
         // Read after every group above has had its turn at the query, which is
         // what makes this an accurate "nothing here" rather than a guess.
@@ -1905,6 +2143,12 @@ fun SettingsScreen(
                     Text(stringResource(R.string.cancel))
                 }
             },
+        )
+    }
+
+    if (showLockScreenSetupSheet) {
+        LockScreenSetupSheet(
+            onDismiss = { showLockScreenSetupSheet = false },
         )
     }
 
@@ -2669,6 +2913,7 @@ internal fun SegmentedControl(
  * they stay on the main page, where they always were.
  */
 enum class SettingsCategory(@param:StringRes val title: Int) {
+    CONTENT_PREFERENCES(R.string.content_preferences),
     DOWNLOADS(R.string.downloads),
     PLAYBACK(R.string.playback),
     APPEARANCE(R.string.appearance),
@@ -2678,11 +2923,11 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
     YOUR_DATA(R.string.your_data),
     MISCELLANEOUS(R.string.miscellaneous),
     LANGUAGE(R.string.language),
-    ADVANCED(R.string.advanced_options),
     ;
 
     val icon: ImageVector
         get() = when (this) {
+            CONTENT_PREFERENCES -> SfIcons.HomeContent
             DOWNLOADS -> SfIcons.Download
             PLAYBACK -> SfIcons.PlayCircle
             APPEARANCE -> SfIcons.Appearance
@@ -2692,7 +2937,6 @@ enum class SettingsCategory(@param:StringRes val title: Int) {
             YOUR_DATA -> SfIcons.YourData
             MISCELLANEOUS -> SfIcons.Miscellaneous
             LANGUAGE -> SfIcons.Language
-            ADVANCED -> SfIcons.Advanced
         }
 }
 

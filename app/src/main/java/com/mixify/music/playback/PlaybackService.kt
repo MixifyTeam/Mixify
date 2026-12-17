@@ -14,6 +14,7 @@ import android.widget.Toast
 import android.os.Bundle
 import android.os.Handler
 import android.os.SystemClock
+import com.mixify.music.data.PlaybackDebugLog
 import com.mixify.music.data.TelemetryProvenance
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -128,6 +129,8 @@ import com.mixify.music.data.discord.DiscordRPC
 import com.mixify.music.data.discord.discordAudioQualityLine
 import com.mixify.music.data.innertube.PlaybackTracker
 import com.mixify.music.data.stats.ListeningRecorder
+import com.mixify.music.data.stats.PlaybackHeatmapRecorder
+import com.mixify.music.data.stats.PlaybackHeatmapStore
 import com.mixify.music.data.innertube.PlayerClient
 import com.mixify.music.data.innertube.StreamResolver
 import com.mixify.music.data.model.LikeStatus
@@ -139,6 +142,7 @@ import com.mixify.music.data.scrobbling.ScrobbleManager
 import com.mixify.music.data.settings.AppSettings
 import com.mixify.music.data.settings.AudioQuality
 import com.mixify.music.data.settings.BitPerfectMode
+import com.mixify.music.data.settings.LockScreenStyle
 import com.mixify.music.data.settings.permits
 import com.mixify.music.data.settings.EqualizerMode
 import com.mixify.music.data.settings.OutputPcmMode
@@ -829,6 +833,8 @@ class PlaybackService : MediaLibraryService() {
      * queue has not moved on in the meantime.
      */
     private var repeatAllStashSeed: String? = null
+    private var bufferingStartedAtMs: Long? = null
+    private var bufferingMediaId: String? = null
 
     /**
      * The last repeat mode seen, so [onRepeatModeChanged] can tell which
@@ -890,6 +896,14 @@ class PlaybackService : MediaLibraryService() {
                 // say the queue is not simply unplayable end to end.
                 audibleMediaId = exoPlayer.currentMediaItem?.mediaId
                 consecutiveErrorSkips = 0
+                startupWatchdogJob?.cancel()
+                startupWatchdogJob = null
+                midSongWatchdogJob?.cancel()
+                midSongWatchdogJob = null
+                terminallyFailedMediaId = null
+                terminallyFailedIsPermanent = false
+                lastFailureWasNetworkFault = false
+                PlaybackErrorBanner.clear(audibleMediaId)
             }
             if (isPlaying) registerCurrentPlay()
             // Nothing to read ahead for while paused, and a pause is often
@@ -911,6 +925,13 @@ class PlaybackService : MediaLibraryService() {
             // ticks, and an unclosed one across a pause is an afternoon on the
             // lock screen arriving as an afternoon of listening.
             if (!isPlaying) ListeningRecorder.onStopped()
+            PlaybackHeatmapRecorder.onPlayingChanged(
+                song = song,
+                isPlaying = isPlaying,
+                positionMs = exoPlayer.currentPosition,
+                durationMs = durationMs ?: 0L,
+                speed = exoPlayer.playbackParameters.speed,
+            )
 
             // ListenBrainz: "now playing" on play/resume too, not just on
             // transition — a track started from idle or resumed from pause
@@ -978,6 +999,16 @@ class PlaybackService : MediaLibraryService() {
             val exoPlayer = player ?: return
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 lastSeekAt = SystemClock.elapsedRealtime()
+                if (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                    PlaybackHeatmapRecorder.onSeek(
+                        song = exoPlayer.currentMediaItem?.toSong(),
+                        oldPositionMs = oldPosition.positionMs,
+                        newPositionMs = newPosition.positionMs,
+                        durationMs = exoPlayer.duration,
+                        isPlaying = exoPlayer.isPlaying,
+                        speed = exoPlayer.playbackParameters.speed,
+                    )
+                }
                 if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
                 updateLyricSubtitle()
                 // The watch extrapolates its progress ring from the last
@@ -1056,6 +1087,12 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            PlaybackDebugLog.e(
+                "ExoPlayer.onPlayerError mediaId=${exoPlayer.currentMediaItem?.mediaId} " +
+                    "code=${error.errorCodeName}(${error.errorCode}) posMs=${exoPlayer.currentPosition}",
+                error = error,
+                about = exoPlayer.currentMediaItem?.mediaId,
+            )
             recoverFrom(error, exoPlayer)
         }
 
@@ -1065,8 +1102,101 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            val currentId = exoPlayer.currentMediaItem?.mediaId
+            val stateName = when (state) {
+                Player.STATE_IDLE -> "IDLE"
+                Player.STATE_BUFFERING -> "BUFFERING"
+                Player.STATE_READY -> "READY"
+                Player.STATE_ENDED -> "ENDED"
+                else -> "UNKNOWN($state)"
+            }
+            val nowMs = SystemClock.elapsedRealtime()
+            val bufferedDuration = if (state == Player.STATE_BUFFERING) {
+                if (bufferingStartedAtMs == null || bufferingMediaId != currentId) {
+                    bufferingStartedAtMs = nowMs
+                    bufferingMediaId = currentId
+                }
+                null
+            } else {
+                val started = bufferingStartedAtMs
+                val duration = if (started != null && bufferingMediaId == currentId) nowMs - started else null
+                bufferingStartedAtMs = null
+                bufferingMediaId = null
+                duration
+            }
+            PlaybackDebugLog.d(
+                "ExoPlayer.onPlaybackStateChanged state=$stateName playWhenReady=${exoPlayer.playWhenReady} " +
+                    "isPlaying=${exoPlayer.isPlaying} mediaId=$currentId " +
+                    "posMs=${exoPlayer.currentPosition} durMs=${exoPlayer.duration}" +
+                    (bufferedDuration?.let { " bufferedForMs=$it" } ?: ""),
+                about = currentId,
+            )
+            if (state == Player.STATE_BUFFERING && currentId != null && audibleMediaId != currentId && exoPlayer.playWhenReady) {
+                if (trackStartupAtMs == 0L) trackStartupAtMs = nowMs
+                val remainingMs = (PlaybackRecoveryPolicy.STARTUP_DEADLINE_MS - (nowMs - trackStartupAtMs)).coerceAtLeast(500L)
+                startupWatchdogJob?.cancel()
+                startupWatchdogJob = scope.launch {
+                    delay(remainingMs)
+                    val live = player ?: return@launch
+                    if (live.currentMediaItem?.mediaId == currentId &&
+                        audibleMediaId != currentId &&
+                        live.playbackState == Player.STATE_BUFFERING &&
+                        live.playWhenReady
+                    ) {
+                        val elapsed = SystemClock.elapsedRealtime() - trackStartupAtMs
+                        PlaybackDebugLog.w(
+                            "Startup watchdog expired after ${elapsed}ms for $currentId; stopping buffer spinner",
+                            about = currentId,
+                        )
+                        recoveryJob?.cancel()
+                        recoveryJob = null
+                        terminallyFailedMediaId = currentId
+                        terminallyFailedIsPermanent = false
+                        lastFailureWasNetworkFault = true
+                        PlaybackErrorBanner.set(currentId, PlaybackRecoveryPolicy.STARTUP_TIMEOUT_MESSAGE)
+                        live.stop()
+                    }
+                }
+            } else if (state == Player.STATE_BUFFERING && currentId != null && audibleMediaId == currentId && exoPlayer.playWhenReady) {
+                midSongWatchdogJob?.cancel()
+                midSongWatchdogJob = scope.launch {
+                    delay(MID_SONG_STALL_DEADLINE_MS)
+                    val live = player ?: return@launch
+                    if (live.currentMediaItem?.mediaId == currentId &&
+                        audibleMediaId == currentId &&
+                        live.playbackState == Player.STATE_BUFFERING &&
+                        live.playWhenReady
+                    ) {
+                        PlaybackDebugLog.w(
+                            "Mid-song stall watchdog expired after ${MID_SONG_STALL_DEADLINE_MS}ms for $currentId; initiating bounded recovery",
+                            about = currentId,
+                        )
+                        recoverFrom(
+                            PlaybackException(
+                                "Mid-song playback stall",
+                                null,
+                                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                            ),
+                            live,
+                        )
+                    }
+                }
+            } else if (state == Player.STATE_READY || state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
+                startupWatchdogJob?.cancel()
+                startupWatchdogJob = null
+                midSongWatchdogJob?.cancel()
+                midSongWatchdogJob = null
+                if (state == Player.STATE_READY) {
+                    PlaybackErrorBanner.clear(currentId)
+                }
+            }
             if (state == Player.STATE_ENDED) {
                 SleepTimer.cancel()
+                PlaybackHeatmapRecorder.onTrackEnded(
+                    song = exoPlayer.currentMediaItem?.toSong(),
+                    durationMs = exoPlayer.duration,
+                )
+                PlaybackHeatmapStore.flushAsync()
                 // The queue ran dry, so no transition will ever close the last
                 // track out. Without this its history entry keeps whatever
                 // watchtime the 30-second sampler happened to have reported and
@@ -1183,6 +1313,11 @@ class PlaybackService : MediaLibraryService() {
                 "$audioFormatFor <- ${format.sampleMimeType} $khz $kbps $depth $channels",
                 about = audioFormatFor,
             )
+            PlaybackDebugLog.d(
+                "Decoder input format mediaId=$audioFormatFor mime=${format.sampleMimeType} " +
+                    "codecs=${format.codecs} $khz $kbps $depth $channels",
+                about = audioFormatFor,
+            )
             activeTrackIsDolbyAtmos = NerdStats.isDolbyAtmosMime(format.sampleMimeType)
             applySpatialAudioEnabled()
             publishNerdStats()
@@ -1282,9 +1417,149 @@ class PlaybackService : MediaLibraryService() {
         ?.mediaItem
         ?.mediaId
 
+    private val screenOnReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) {
+                val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                val isLocked = keyguardManager?.isKeyguardLocked == true
+                val isPlayingOrBuffering = player?.isPlaying == true ||
+                    (player?.playWhenReady == true && player?.playbackState == Player.STATE_BUFFERING)
+                val isFullScreenEnabled = AppSettings.customLockScreen.value &&
+                    AppSettings.lockScreenStyle.value == LockScreenStyle.FULL_SCREEN
+                if (isFullScreenEnabled && isPlayingOrBuffering && isLocked) {
+                    launchLockScreenActivity()
+                }
+            }
+        }
+    }
+
+    private fun launchLockScreenActivity() {
+        if (!AppSettings.customLockScreen.value || AppSettings.lockScreenStyle.value != LockScreenStyle.FULL_SCREEN) {
+            cancelLockScreenNotification()
+            return
+        }
+        val lockIntent = Intent(this, com.mixify.music.LockScreenActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK
+                    or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                    or Intent.FLAG_ACTIVITY_NO_HISTORY
+            )
+        }
+        var started = false
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            try {
+                startActivity(lockIntent)
+                started = true
+            } catch (_: Exception) {}
+        }
+        if (!started) {
+            try {
+                val fullScreenPendingIntent = android.app.PendingIntent.getActivity(
+                    this,
+                    10023,
+                    lockIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+                )
+                val notification = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_notification_logo)
+                    .setContentTitle(getString(R.string.app_name))
+                    .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                    .setCategory(androidx.core.app.NotificationCompat.CATEGORY_CALL)
+                    .setFullScreenIntent(fullScreenPendingIntent, true)
+                    .setAutoCancel(true)
+                    .build()
+                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                notificationManager?.notify(10023, notification)
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun cancelLockScreenNotification() {
+        try {
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+            notificationManager?.cancel(10023)
+        } catch (_: Exception) {}
+    }
+
+    private fun tryAutoResumeOnNetwork() {
+        scope.launch(Dispatchers.Main) {
+            val live = player ?: return@launch
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val caps = cm?.let { runCatching { it.getNetworkCapabilities(it.activeNetwork) }.getOrNull() }
+            val validated = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (!validated) return@launch
+
+            if (autoplaySeed == null) {
+                loadAutoplayForCurrentTrack()
+            }
+
+            val currentId = live.currentMediaItem?.mediaId ?: return@launch
+            val canResume = PlaybackRecoveryPolicy.shouldAutoResumeOnNetwork(
+                isOffline = AudioCache.isOffline(),
+                playWhenReady = live.playWhenReady,
+                isIdleOrErrored = live.playbackState == Player.STATE_IDLE || live.playerError != null,
+                lastFailurePermanent = terminallyFailedMediaId == currentId && terminallyFailedIsPermanent,
+                lastFailureWasNetwork = lastFailureWasNetworkFault,
+            )
+            if (!canResume) return@launch
+
+            TrackLog.i("Mixify", "Validated network restored; auto-resuming playback for $currentId", about = currentId)
+            recoveryJob?.cancel()
+            recoveryJob = null
+            recoveries.remove(currentId)
+            terminallyFailedMediaId = null
+            terminallyFailedIsPermanent = false
+            lastFailureWasNetworkFault = false
+            trackStartupAtMs = SystemClock.elapsedRealtime()
+            PlaybackErrorBanner.clear(currentId)
+            invalidateStreamCaches(currentId, live.currentMediaItem?.localConfiguration?.uri)
+            live.prepare()
+        }
+    }
+
+    private val networkCallback = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: android.net.Network) {
+            tryAutoResumeOnNetwork()
+        }
+
+        override fun onCapabilitiesChanged(
+            network: android.net.Network,
+            networkCapabilities: android.net.NetworkCapabilities,
+        ) {
+            if (networkCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                networkCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            ) {
+                tryAutoResumeOnNetwork()
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         
+        try {
+            registerReceiver(screenOnReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
+        } catch (_: Exception) {}
+
+        try {
+            val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            connectivityManager?.registerDefaultNetworkCallback(networkCallback)
+        } catch (_: Exception) {}
+
+        scope.launch {
+            combine(AppSettings.customLockScreen, AppSettings.lockScreenStyle) { custom, style ->
+                custom && style == LockScreenStyle.FULL_SCREEN
+            }.distinctUntilChanged().collectLatest { isFullScreenEnabled ->
+                if (!isFullScreenEnabled) {
+                    cancelLockScreenNotification()
+                    try {
+                        sendBroadcast(Intent(com.mixify.music.LockScreenActivity.ACTION_CLOSE_LOCK_SCREEN).setPackage(packageName))
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+
         liveCounter = LiveCounter(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()), com.mixify.music.data.Http.client)
 
         if (com.mixify.music.data.innertube.Innertube.cookie == null) {
@@ -1734,6 +2009,13 @@ class PlaybackService : MediaLibraryService() {
             // track's bytes it is fetching; this is the seam where both are in
             // hand. See [StreamContainer].
             streamResolver.resolveDataSpec(dataSpec).also { resolved ->
+                PlaybackDebugLog.d(
+                    "ResolvingDataSource mediaId=${mediaIdIn(dataSpec.uri)} " +
+                        "input=[${PlaybackDebugLog.describeUrl(dataSpec.uri.toString())}] -> " +
+                        "resolved=[${PlaybackDebugLog.describeUrl(resolved.uri.toString())}] " +
+                        "pos=${dataSpec.position} len=${dataSpec.length}",
+                    about = mediaIdIn(dataSpec.uri),
+                )
                 mediaIdIn(dataSpec.uri)?.let { StreamContainer.served(it, resolved.uri.toString()) }
                 // The same seam tells the cache whose file it is writing, which
                 // decides whether the entry outlives the track — see
@@ -1883,6 +2165,22 @@ class PlaybackService : MediaLibraryService() {
         deferPlayToParty = { partySync?.shouldDeferPlay() == true },
         lockedTransport = { playing -> partySync?.onLockedTransport(playing) == true },
         cast = speakers,
+        onIdlePlayPrepare = { mediaId ->
+            if (mediaId != null) {
+                recoveries.remove(mediaId)
+                if (terminallyFailedMediaId == mediaId) {
+                    terminallyFailedMediaId = null
+                    terminallyFailedIsPermanent = false
+                }
+                lastFailureWasNetworkFault = false
+                trackStartupAtMs = SystemClock.elapsedRealtime()
+                PlaybackErrorBanner.clear(mediaId)
+                invalidateStreamCaches(mediaId, player.currentMediaItem?.localConfiguration?.uri)
+            }
+        },
+        canPrepareIdle = { mediaId ->
+            !(mediaId != null && mediaId == terminallyFailedMediaId && terminallyFailedIsPermanent)
+        },
     ) { lastPublishedSubtitle }
 
     /**
@@ -2038,15 +2336,17 @@ class PlaybackService : MediaLibraryService() {
      * device's own Liked playlist instead (see [OfflinePlaylists]).
      */
     private fun canLike(item: MediaItem?): Boolean =
-        item != null && (item.toSong().localUri != null || SignedIn.state(this).value)
+        item != null
 
     /** Whether [item] is liked, by whichever of the two records owns it. */
     private fun isLiked(item: MediaItem?): Boolean {
         val song = item?.toSong() ?: return false
         return if (song.localUri != null) {
             OfflinePlaylists.isLiked(song)
-        } else {
+        } else if (LikeState.overrides.value[song.videoId] != null) {
             LikeState.overrides.value[song.videoId] == LikeStatus.LIKE
+        } else {
+            com.mixify.music.data.LocalLikedStore.isLiked(song.videoId)
         }
     }
 
@@ -3123,6 +3423,10 @@ class PlaybackService : MediaLibraryService() {
      * everything arriving in one burst at the end of the queue.
      */
     private fun loadAutoplayForCurrentTrack() {
+        if (AudioCache.isOffline()) {
+            autoplaySeed = null
+            return
+        }
         val exoPlayer = player ?: return
         val party = ListenTogether.state.value
         if (!autoplayEnabled(party) ||
@@ -3157,6 +3461,12 @@ class PlaybackService : MediaLibraryService() {
             while (isActive) {
                 val activePlayer = player ?: return@launch
                 val activeParty = ListenTogether.state.value
+                if (AudioCache.isOffline() ||
+                    (activePlayer.playbackState == Player.STATE_IDLE && activePlayer.playerError != null)
+                ) {
+                    autoplaySeed = null
+                    return@launch
+                }
                 if (!autoplayEnabled(activeParty) ||
                     activePlayer.repeatMode == Player.REPEAT_MODE_ALL ||
                     activePlayer.currentMediaItem?.mediaId != current.videoId ||
@@ -3179,13 +3489,21 @@ class PlaybackService : MediaLibraryService() {
                     if (at >= 0) activePlayer.getMediaItemAt(at).toSong() else current
                 }
                 val result = loadAutoplayTracks(existing, seedSong, remaining)
-                val resolved = result.getOrElse {
+                var stopForOffline = false
+                val resolved = result.getOrElse { err ->
                     TrackLog.w(
                         "Mixify",
-                        "notification autoplay failed: ${it.message}",
+                        "notification autoplay failed: ${err.message}",
                         about = current.videoId,
                     )
+                    if (AudioCache.isOffline() || PlaybackErrorMessage.isUnretryableLoadError(err, isOffline = false)) {
+                        stopForOffline = true
+                    }
                     emptyList()
+                }
+                if (stopForOffline) {
+                    autoplaySeed = null
+                    return@launch
                 }
                 val latestPlayer = player ?: return@launch
                 val latestParty = ListenTogether.state.value
@@ -3418,7 +3736,8 @@ class PlaybackService : MediaLibraryService() {
 
     private fun toggleFavoriteFromNotification(videoId: String) {
         favoriteActionJob?.cancel()
-        val previous = LikeState.overrides.value[videoId] ?: LikeStatus.INDIFFERENT
+        val previous = LikeState.overrides.value[videoId]
+            ?: if (com.mixify.music.data.LocalLikedStore.isLiked(videoId)) LikeStatus.LIKE else LikeStatus.INDIFFERENT
         val target = if (previous == LikeStatus.LIKE) {
             LikeStatus.INDIFFERENT
         } else {
@@ -3429,6 +3748,14 @@ class PlaybackService : MediaLibraryService() {
         // the optimistic state with YouTube in the background.
         LikeState.set(videoId, target)
         refreshCustomLayouts()
+        if (!SignedIn.state(this).value) {
+            if (target == LikeStatus.LIKE) {
+                player?.currentMediaItem?.toSong()?.let { com.mixify.music.data.LocalLikedStore.add(it) }
+            } else {
+                com.mixify.music.data.LocalLikedStore.remove(videoId)
+            }
+            return
+        }
         favoriteActionJob = scope.launch {
             YtMusicRepository.rate(videoId, target)
                 .onFailure {
@@ -3459,6 +3786,7 @@ class PlaybackService : MediaLibraryService() {
         .setLoadControl(farBufferingLoadControl())
         .setAudioAttributes(AUDIO_ATTRIBUTES, /* handleAudioFocus = */ ownsSession)
         .setHandleAudioBecomingNoisy(ownsSession)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         // Back restarts the track once you're this far into it; only a
         // press before that steps to the previous one.
         .setMaxSeekToPreviousPositionMs(BACK_RESTARTS_AFTER_MS)
@@ -3704,7 +4032,18 @@ class PlaybackService : MediaLibraryService() {
         // reset; everything else still does.
         val becameCurrent = mediaItem?.mediaId
         if (becameCurrent == null || becameCurrent != retryingMediaId) {
+            recoveryJob?.cancel()
+            recoveryJob = null
+            startupWatchdogJob?.cancel()
+            startupWatchdogJob = null
+            midSongWatchdogJob?.cancel()
+            midSongWatchdogJob = null
             recoveries.clear()
+            terminallyFailedMediaId = null
+            terminallyFailedIsPermanent = false
+            lastFailureWasNetworkFault = false
+            trackStartupAtMs = if (alreadyAudible) 0L else SystemClock.elapsedRealtime()
+            PlaybackErrorBanner.clear()
         }
         retryingMediaId = null
 
@@ -3746,6 +4085,12 @@ class PlaybackService : MediaLibraryService() {
             "TIMING track selected: ${mediaItem?.mediaId} (reason=$reason)",
             about = mediaItem?.mediaId,
         )
+        PlaybackDebugLog.d(
+            "TrackSelected mediaId=${mediaItem?.mediaId} title='${mediaItem?.mediaMetadata?.title}' " +
+                "uri=[${PlaybackDebugLog.describeUrl(mediaItem?.localConfiguration?.uri?.toString())}] " +
+                "mime=${mediaItem?.localConfiguration?.mimeType} reason=$reason",
+            about = mediaItem?.mediaId,
+        )
 
         // currentPosition already belongs to the new item by now, so
         // the outgoing track is closed out on the last sampled value.
@@ -3761,6 +4106,14 @@ class PlaybackService : MediaLibraryService() {
         ListeningRecorder.onStopped()
         val newSong = mediaItem?.toSong()
         val durationMs = exoPlayer.duration.takeIf { it > 0 }
+        PlaybackHeatmapRecorder.onTrackTransition(
+            newSong = newSong,
+            isPlaying = exoPlayer.isPlaying,
+            positionMs = exoPlayer.currentPosition,
+            durationMs = durationMs ?: 0L,
+            speed = exoPlayer.playbackParameters.speed,
+            previousEnded = previousEnded,
+        )
         if (exoPlayer.isPlaying) {
             scrobbleManager?.onSongStart(newSong, durationMs)
         }
@@ -3858,6 +4211,23 @@ class PlaybackService : MediaLibraryService() {
      * the queue genuinely moves on, not when a track merely re-prepares.
      */
     private val recoveries = mutableMapOf<String, Int>()
+    private var recoveryJob: Job? = null
+    private var startupWatchdogJob: Job? = null
+    private var midSongWatchdogJob: Job? = null
+    private var trackStartupAtMs: Long = 0L
+    private var terminallyFailedMediaId: String? = null
+    private var terminallyFailedIsPermanent: Boolean = false
+    private var lastFailureWasNetworkFault: Boolean = false
+
+    private fun invalidateStreamCaches(mediaId: String, uri: Uri?) {
+        val vid = uri?.getQueryParameter("v")
+        if (!vid.isNullOrBlank()) {
+            StreamResolver.invalidate(vid)
+        }
+        if (mediaId.isNotBlank() && SourceRegistry.parseTrackKey(mediaId) == null) {
+            StreamResolver.invalidate(mediaId)
+        }
+    }
 
     /**
      * The track [recoverFrom] is about to seek-and-prepare, so that the
@@ -3868,46 +4238,24 @@ class PlaybackService : MediaLibraryService() {
     private var retryingMediaId: String? = null
 
     /**
-     * Media3's retry budget, with one thing added: a load error that cannot
-     * succeed on a second attempt does not get one.
-     *
-     * There was no policy here at all, which meant
-     * [DefaultLoadErrorHandlingPolicy] — three tries at a 1s/2s/3s backoff,
-     * against *any* IOException. Stacked on top of this service's own
-     * [MAX_RECOVERIES] counter and read-ahead's independent resolves, that is
-     * where the "infinite loading" came from: the app logged
-     * "leaving it alone" after its third attempt, and then Media3 quietly
-     * started a fourth on its own schedule — visible in the report as a full
-     * resolve walk beginning with no track selection before it, forty seconds
-     * after the app had given up. Nothing in the log named it, because nothing
-     * in the app had asked for it.
-     *
-     * Only [StreamResolver.PermanentlyUnplayableException] is refused, and it is
-     * refused rather than delayed because the resolver has already established
-     * the answer cannot change — it is the type it uses to say exactly that.
-     * Everything else keeps the default behaviour, which is right: a shaped
-     * response or a dropped connection is worth another go.
+     * Disables Media3's hidden 3-retry stack so all error recovery flows
+     * through [PlaybackService.recoverFrom] under one coordinated retry budget.
      */
     private class PermanentAwareLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-            if (isPermanent(loadErrorInfo.exception)) return C.TIME_UNSET
-            return super.getRetryDelayMsFor(loadErrorInfo)
+            val unretryable = PlaybackErrorMessage.isUnretryableLoadError(
+                loadErrorInfo.exception,
+                isOffline = AudioCache.isOffline(),
+            )
+            PlaybackDebugLog.w(
+                "LoadErrorPolicy errorCount=${loadErrorInfo.errorCount} unretryable=$unretryable " +
+                    "delegatingToServiceRecovery=true uri=[${PlaybackDebugLog.describeUrl(loadErrorInfo.loadEventInfo.uri.toString())}]",
+                error = loadErrorInfo.exception,
+            )
+            return C.TIME_UNSET
         }
 
-        private fun isPermanent(error: Throwable?): Boolean {
-            var cause = error
-            var depth = 0
-            while (cause != null && depth++ < CAUSE_DEPTH) {
-                if (cause is StreamResolver.PermanentlyUnplayableException) return true
-                cause = cause.cause?.takeIf { it !== cause }
-            }
-            return false
-        }
-
-        private companion object {
-            /** Media3 and the coroutine machinery both wrap; nothing nests deeper than this. */
-            const val CAUSE_DEPTH = 8
-        }
+        override fun getMinimumLoadableRetryCount(dataType: Int): Int = 1
     }
 
     /** Counts every byte a player reads, cache or network, progressive or DASH. */
@@ -3948,10 +4296,7 @@ class PlaybackService : MediaLibraryService() {
      * cached, so recovery keeps every complete entry — see [AudioCache.discard].
      */
     private fun isNetworkFault(error: PlaybackException): Boolean =
-        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
-            AudioCache.isOffline()
+        PlaybackErrorMessage.isNetworkOrHttpFault(error, isOffline = AudioCache.isOffline())
 
     /**
      * Puts a track that died mid-read back on its feet.
@@ -3974,6 +4319,16 @@ class PlaybackService : MediaLibraryService() {
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
         val position = player.currentPosition.coerceAtLeast(0L)
+        recoveryJob?.cancel()
+        recoveryJob = null
+        startupWatchdogJob?.cancel()
+        startupWatchdogJob = null
+        midSongWatchdogJob?.cancel()
+        midSongWatchdogJob = null
+        if (terminallyFailedMediaId == mediaId && terminallyFailedIsPermanent) {
+            PlaybackDebugLog.w("recoverFrom ignored for terminally failed permanent stream mediaId=$mediaId", about = mediaId)
+            return
+        }
         val attempts = recoveries.getOrDefault(mediaId, 0) + 1
         recoveries[mediaId] = attempts
         TrackLog.w(
@@ -3982,125 +4337,66 @@ class PlaybackService : MediaLibraryService() {
             error,
             about = mediaId,
         )
-        // A local file that is not there is the one failure retrying cannot
-        // touch, and the only one where the fix is to stop asking for the file.
-        //
-        // Everything below this point recovers a *stream*: it discards cached
-        // bytes, releases the choice of who serves the track, and prepares the
-        // same item again. Against `file:///…/Drake - Janice STFU.m4a` that is
-        // all wasted — the uri is baked into the item already in the timeline,
-        // so `prepare()` reopens the identical dead path and fails identically.
-        // Observed as eight `ERROR_CODE_IO_FILE_NOT_FOUND`s in three seconds
-        // against a download whose file had been deleted from a file manager,
-        // ending in a track that simply refused to play.
-        //
-        // Rebuilding the item without its local uri is what turns that into a
-        // stream, and dropping the record is what stops the next play walking
-        // into the same hole. Deliberately ahead of the verdict and the attempt
-        // budget below: this is not an attempt spent, it is a different source.
+        PlaybackDebugLog.w(
+            "recoverFrom mediaId=$mediaId attempt=$attempts posMs=$position " +
+                "code=${error.errorCodeName} offline=${AudioCache.isOffline()} " +
+                "uri=[${PlaybackDebugLog.describeUrl(uri?.toString())}]",
+            error = error,
+            about = mediaId,
+        )
         if (error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND &&
             restreamMissingLocalFile(player, item, uri, position)
         ) {
             return
         }
-        // A manifest read as audio is not a broken stream, and everything below
-        // this line would treat it as one. Ahead of the verdict and the attempt
-        // budget for the same reason as the local-file case above: this is not
-        // an attempt spent on the same stream, it is the same stream opened
-        // correctly for the first time.
         if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED &&
             replayAsManifest(player, item, uri, position)
         ) {
             return
         }
-        // An addon/JioSaavn stream gets one chance. If it fails after selection,
-        // retrying the ordinary item only lets the same deterministic lookup win
-        // again. Rebuild it as an explicit YouTube request instead. This also
-        // clears a DASH/HLS MIME left on an upgraded item, which otherwise makes
-        // Media3 parse YouTube's WebM bytes as a manifest forever.
         if (fallbackFailedAlternativeToYouTube(item, uri, position, error)) return
-        // Giving up on the *retry*, not on everything below it.
-        //
-        // A track that has exhausted its attempts is not finished with.
-        // [recoveries] is cleared the moment any track becomes current, so the
-        // listener who presses play again gets a fresh count — and used to get,
-        // along with it, the exact URL that had just failed three times.
-        // [StreamChoice] outlives this method by [StreamChoice.TTL_MS], and the
-        // resolving factory reads it *before* it resolves anything, so the
-        // replay failed instantly and in silence: no resolve logged, no lookup
-        // attempted, and none of the refusals recorded below ever consulted,
-        // because reaching them means getting as far as resolving. Fifteen
-        // minutes of a track that cannot be played and does not even try, which
-        // to the listener is a track that is permanently broken. Reported as
-        // "sometimes songs don't play even if I've played it before", and the
-        // 1.4 log of one shows it exactly — a selection, five seconds, a 404,
-        // and not one resolver line in between.
-        //
-        // So everything from here to the discard runs either way, and only the
-        // seek-and-prepare at the end is skipped.
-        //
-        // A verdict counts as exhausting the attempts immediately. The resolver
-        // only throws [StreamResolver.PermanentlyUnplayableException] once it has
-        // established that no client, no session and no extraction can serve the
-        // track, so the two further attempts this would otherwise spend are two
-        // more full walks for an answer already in hand — and in the report they
-        // were exactly that, at roughly seventeen youtubei requests each.
         val verdict = permanentReason(error)
-        val givingUp = verdict != null || attempts > MAX_RECOVERIES
-        // A track that has never made a sound has *failed to start*, whatever
-        // the error was, and the queue should move past it once the attempts are
-        // spent — see [skipReason]. Read here rather than after the delay below,
-        // because the seek-and-prepare of an unrelated recovery could move the
-        // player on in between.
+        val networkFault = isNetworkFault(error)
         val neverStarted = audibleMediaId != mediaId
-        if (verdict != null) {
-            TrackLog.w("Mixify", "$mediaId cannot be played: $verdict", about = mediaId)
-        } else if (givingUp) {
-            TrackLog.w("Mixify", "$mediaId has failed $attempts times; leaving it alone", about = mediaId)
+        val offline = AudioCache.isOffline()
+        val startupElapsedMs = if (trackStartupAtMs > 0L) SystemClock.elapsedRealtime() - trackStartupAtMs else 0L
+        val decision = PlaybackRecoveryPolicy.decideRecovery(
+            attempts = attempts,
+            isPermanent = verdict != null,
+            isOffline = offline,
+            isNetworkFault = networkFault,
+            neverStarted = neverStarted,
+            startupElapsedMs = startupElapsedMs,
+            defaultDelayMs = RECOVERY_DELAY_MS,
+        )
+        lastFailureWasNetworkFault = networkFault || offline
+        when (decision) {
+            is PlaybackRecoveryPolicy.RecoveryDecision.HoldOffline -> {
+                terminallyFailedMediaId = mediaId
+                terminallyFailedIsPermanent = false
+                TrackLog.w("Mixify", "Offline during network fault; holding playback position for $mediaId", about = mediaId)
+            }
+            is PlaybackRecoveryPolicy.RecoveryDecision.GiveUp -> {
+                terminallyFailedMediaId = mediaId
+                terminallyFailedIsPermanent = decision.permanent
+                if (verdict != null) {
+                    TrackLog.w("Mixify", "$mediaId cannot be played: $verdict", about = mediaId)
+                } else {
+                    TrackLog.w("Mixify", "$mediaId has failed $attempts times (elapsed=${startupElapsedMs}ms); leaving it alone", about = mediaId)
+                }
+            }
+            is PlaybackRecoveryPolicy.RecoveryDecision.Retry -> {
+                terminallyFailedMediaId = null
+                terminallyFailedIsPermanent = false
+            }
         }
-        // The upgraded rendition goes with the cache entry it lived in, so the
-        // marker on the URI would otherwise point at nothing.
         QualityUpgrade.forget(mediaId)
-        // A track that died on an upgraded URI died on the *upgrade*, and it
-        // must not be offered that same swap again the moment it recovers.
-        // Left unrecorded, the second look starts over on the retry, finds the
-        // same FLAC at the same dead URL, cuts the audio for it again, and
-        // fails again — twice more before [MAX_RECOVERIES] stops it. Observed
-        // on a Tidal URL answering ERROR_CODE_IO_BAD_HTTP_STATUS.
-        //
-        // This is also the other half of what [StreamChoice.isSubstitute]
-        // cannot see below: a track that started on YouTube and swapped to a
-        // module mid-song (see [QualityUpgrade]) was remembered by
-        // [StreamChoice] as an *un*substituted YouTube choice — the swap
-        // never went through [StreamChoice.remember] at all — so a die on
-        // this URI is invisible to the `isSubstitute` check even though it is
-        // exactly the same failure: a module handed over a URL it cannot
-        // actually serve. Left as it was, [resolveWithModulePriority] — the
-        // only place that reads [StreamChoice.substitutesRefused] — kept
-        // racing the same broken module on every single retry, because
-        // nothing had ever told it to stop. Observed on a Tidal DASH manifest
-        // that came back malformed 23 times in two minutes, once for every
-        // tap of the play button.
         val diedOnModuleStream = uri?.let(QualityUpgrade::cacheTag)
             ?.let { it == "hifi" || it.startsWith("hifi-") } == true
         if (diedOnModuleStream) {
             QualityUpgrade.refuseUpgrades(mediaId)
         }
-        // Whatever failed took its claimed format with it. The stream that
-        // recovers is a different one and has not promised anything yet, so
-        // leaving the old claim behind is how a badge earned by a FLAC ends up
-        // sitting over the Opus that replaced it.
         NerdStats.clearDeclared(mediaId)
-        // A track that died on a substituted stream died on the *substitution*,
-        // and the retry must not be free to make the same one again. The lookup
-        // behind it is deterministic and, by the second attempt, cached — so it
-        // wins the race against YouTube by the same margin it won it the first
-        // time and hands back the identical dead URL, until [MAX_RECOVERIES]
-        // stops trying. That is a track that never plays at all while a working
-        // YouTube URL sits in [StreamResolver]'s cache, resolved and unused.
-        // The same reasoning as [QualityUpgrade.refuseUpgrades] above, for the
-        // substitution that happens *before* the first note rather than after.
-        // Read before the forget below, which is what clears the evidence.
         uri?.getQueryParameter("v")
             ?.takeIf { diedOnModuleStream || StreamChoice.isSubstitute(it) }
             ?.let { videoId ->
@@ -4110,49 +4406,46 @@ class PlaybackService : MediaLibraryService() {
                     "$videoId broke on a substituted stream; YouTube serves it for now",
                     about = mediaId,
                 )
-                // And no swapping back to it mid-song either: the second look asks
-                // the same catalogues the same question and would cut the audio that
-                // just recovered to land on the same refusal.
                 QualityUpgrade.refuseUpgrades(videoId)
             }
         uri?.getQueryParameter("v")?.let(StreamChoice::forget)
-        // Read now, not after the delay: it describes the failure, and the
-        // connection may be back by then.
-        val networkFault = isNetworkFault(error)
-        scope.launch(TrackLog.about(mediaId)) {
-            // Long enough for the released source to let go of the cache keys
-            // about to be removed, short enough to read as a stutter.
-            delay(RECOVERY_DELAY_MS)
-            uri?.let { withContext(Dispatchers.IO) { AudioCache.discard(it, keepComplete = networkFault) } }
-            // The bytes go even when nothing is going to be prepared after
-            // them. A half-filled entry whose owner has just been forgotten is
-            // the seam this file's [StreamChoice] note is about: the next play
-            // resolves freely, lands on a different source, and streams it into
-            // the middle of the last one. Releasing the choice without dropping
-            // the bytes would trade one stuck track for a corrupt one.
-            if (givingUp) {
-                // A track nobody can play must not leave the player parked in
-                // IDLE on it. Nothing else in this service calls prepare() again,
-                // so before this the queue simply stopped: the notification kept
-                // showing the song, the play button kept doing nothing, and from
-                // the outside that is indistinguishable from a hung app — which
-                // is what the report describes and what "it was stuck on my
-                // phone too" means. Moving on is the only honest answer.
-                skipReason(verdict, error, neverStarted, attempts)?.let { reason ->
-                    withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, reason) }
-                }
-                return@launch
+        invalidateStreamCaches(mediaId, uri)
+        recoveryJob = scope.launch(TrackLog.about(mediaId)) {
+            val delayMs = when (decision) {
+                is PlaybackRecoveryPolicy.RecoveryDecision.Retry -> decision.delayMs
+                PlaybackRecoveryPolicy.RecoveryDecision.HoldOffline,
+                is PlaybackRecoveryPolicy.RecoveryDecision.GiveUp,
+                -> RECOVERY_DELAY_MS
             }
-            withContext(Dispatchers.Main) {
-                val player = this@PlaybackService.player ?: return@withContext
-                if (player.currentMediaItem?.mediaId != mediaId) return@withContext
-                TrackLog.d("Mixify", "retrying $mediaId from ${position}ms")
-                // Claimed before the seek, so the transition it may fire is
-                // recognised as this retry rather than read as a fresh start and
-                // handed a fresh attempt budget.
-                retryingMediaId = mediaId
-                player.seekTo(player.currentMediaItemIndex, position)
-                player.prepare()
+            delay(delayMs)
+            uri?.let { withContext(Dispatchers.IO) { AudioCache.discard(it, keepComplete = networkFault || offline) } }
+            when (decision) {
+                PlaybackRecoveryPolicy.RecoveryDecision.HoldOffline -> return@launch
+                is PlaybackRecoveryPolicy.RecoveryDecision.GiveUp -> {
+                    if (decision.skipIfPossible) {
+                        skipReason(verdict, error, neverStarted, attempts)?.let { reason ->
+                            withContext(Dispatchers.Main) { skipPastUnplayable(mediaId, reason) }
+                        }
+                    }
+                    return@launch
+                }
+                is PlaybackRecoveryPolicy.RecoveryDecision.Retry -> {
+                    withContext(Dispatchers.Main) {
+                        val live = this@PlaybackService.player ?: return@withContext
+                        if (live.currentMediaItem?.mediaId != mediaId) return@withContext
+                        if (AudioCache.isOffline()) {
+                            terminallyFailedMediaId = mediaId
+                            terminallyFailedIsPermanent = false
+                            lastFailureWasNetworkFault = true
+                            TrackLog.w("Mixify", "Went offline before retry; holding playback position for $mediaId", about = mediaId)
+                            return@withContext
+                        }
+                        TrackLog.d("Mixify", "retrying $mediaId from ${position}ms")
+                        retryingMediaId = mediaId
+                        live.seekTo(live.currentMediaItemIndex, position)
+                        live.prepare()
+                    }
+                }
             }
         }
     }
@@ -4597,14 +4890,11 @@ class PlaybackService : MediaLibraryService() {
                 QualityUpgrade.lookAgain(mediaId, playingSeconds)
             } ?: return@launch
             try {
-                swapIn(mediaId, better)
+                // Background quality upgrades prove and shelve the stream for seamless future playback
+                // so active playback is never interrupted or frozen mid-song.
+                QualityUpgrade.shelve(mediaId, better)
+                TrackLog.d("Mixify", "proved upgrade for $mediaId; shelved for seamless future playback", about = mediaId)
             } finally {
-                // The badge comes down when the upgrade is done, not when the
-                // search that found it was — including the deliberate wait in
-                // [swapIn] before the audio is allowed to be cut. See
-                // [QualityUpgrade.lookAgain]. In `finally` because a queue
-                // that moves on cancels this job, and a cancelled swap has to
-                // put the badge out as surely as a completed one.
                 NerdStats.onLosslessRaceEnd(mediaId)
             }
         }
@@ -5490,7 +5780,14 @@ class PlaybackService : MediaLibraryService() {
         // log from a scope that knows nothing, which is most of what a resolve
         // has to say about itself.
         val lookup = scope.async(Dispatchers.IO + TrackLog.about(videoId)) {
-            withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) { SourceResolver.substituteForYouTube(target) }
+            try {
+                withTimeoutOrNull(SUBSTITUTE_TIMEOUT_MS) { SourceResolver.substituteForYouTube(target) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TrackLog.w("Mixify", "substitute lookup failed: ${e.javaClass.simpleName}: ${e.message}", about = videoId)
+                null
+            }
         }
         // Started now rather than after the modules have had their say, and
         // wrapped rather than thrown from: it is awaited only on the paths
@@ -5500,113 +5797,139 @@ class PlaybackService : MediaLibraryService() {
             runCatching { StreamResolver.resolve(videoId) }
         }
 
-        // First past the post. A null because [lookup] won is a module miss; a
-        // null because [fallback] won means YouTube has a URL and the modules
-        // are still looking — [lookup.isActive] below is what tells those
-        // apart, which is the question the old head start answered by timing
-        // out rather than by asking.
-        val quick: SourceStream? = select {
-            lookup.onAwait { it }
-            // A fallback that finished without a URL has not won anything.
-            //
-            // This clause used to yield null unconditionally, which treats "the
-            // YouTube walk is over" as "YouTube has a URL" — true only while
-            // failing was the slow outcome. It no longer is: [StreamResolver]
-            // now answers a known-unplayable track immediately, so the losing
-            // leg crosses the line first and, before this, took the track down
-            // with it while a module lookup that was about to succeed was still
-            // running. Exactly the case in the report — an age-gated track that
-            // YouTube would never serve and a catalogue that had it all along.
-            fallback.onAwait { resolved -> if (resolved.isSuccess) null else lookup.await() }
-        }
+        try {
+            // First past the post. A null because [lookup] won is a module miss; a
+            // null because [fallback] won means YouTube has a URL and the modules
+            // are still looking — [lookup.isActive] below is what tells those
+            // apart, which is the question the old head start answered by timing
+            // out rather than by asking.
+            val quick: SourceStream? = select {
+                lookup.onAwait { it }
+                // A fallback that finished without a URL has not won anything.
+                //
+                // This clause used to yield null unconditionally, which treats "the
+                // YouTube walk is over" as "YouTube has a URL" — true only while
+                // failing was the slow outcome. It no longer is: [StreamResolver]
+                // now answers a known-unplayable track immediately, so the losing
+                // leg crosses the line first and, before this, took the track down
+                // with it while a module lookup that was about to succeed was still
+                // running. Exactly the case in the report — an age-gated track that
+                // YouTube would never serve and a catalogue that had it all along.
+                fallback.onAwait { resolved -> if (resolved.isSuccess) null else lookup.await() }
+            }
 
-        // A manifest cannot be substituted here, however good it is. This
-        // function runs on the loader thread, *inside* the open of a media
-        // source that was built minutes ago from an extensionless
-        // `bitchord://` URI — so the source is already progressive and cannot
-        // be told otherwise, and handing it a manifest is a track that fails
-        // at 0ms rather than a track that plays lossless. See [StreamContainer]
-        // for the log of exactly that.
-        //
-        // Nothing is thrown away for it. What the modules found is passed to
-        // the second look already answered, which is the same handover a lookup
-        // that merely lost the race gets — and [QualityUpgrade]'s swap does
-        // declare the type, so the manifest plays there. The cost is a seam a
-        // few seconds in instead of a clean start, which is the trade this
-        // whole path is built to make.
-        if (quick != null && StreamContainer.isManifest(quick.url)) {
-            val url = runCatching { fallback.await().getOrThrow() }.getOrNull()
-            if (url != null) {
-                TrackLog.d(
+            // A manifest cannot be substituted here, however good it is. This
+            // function runs on the loader thread, *inside* the open of a media
+            // source that was built minutes ago from an extensionless
+            // `bitchord://` URI — so the source is already progressive and cannot
+            // be told otherwise, and handing it a manifest is a track that fails
+            // at 0ms rather than a track that plays lossless. See [StreamContainer]
+            // for the log of exactly that.
+            //
+            // Nothing is thrown away for it. What the modules found is passed to
+            // the second look already answered, which is the same handover a lookup
+            // that merely lost the race gets — and [QualityUpgrade]'s swap does
+            // declare the type, so the manifest plays there. The cost is a seam a
+            // few seconds in instead of a clean start, which is the trade this
+            // whole path is built to make.
+            if (quick != null && StreamContainer.isManifest(quick.url)) {
+                val url = runCatching { fallback.await().getOrThrow() }.getOrNull()
+                if (url != null) {
+                    TrackLog.d(
+                        "Mixify",
+                        "'${target.title}' was offered ${quick.format.summary} as a manifest; " +
+                            "starting on YouTube and swapping to it under the music",
+                        about = videoId,
+                    )
+                    val handed = QualityUpgrade.settledForLess(
+                        mediaId = videoId,
+                        target = target,
+                        inFlight = CompletableDeferred(quick),
+                        playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
+                    )
+                    if (!handed) NerdStats.onLosslessRaceEnd(videoId)
+                    return Resolved.YouTube(url)
+                }
+                // YouTube cannot serve it either, so there is nothing to start on
+                // and nothing to swap from. The manifest goes out as it is: it will
+                // fail its first read, and [replayAsManifest] rebuilds the item
+                // with the type declared and prepares it again. A cut before the
+                // first note beats a track that does not play at all.
+                TrackLog.w(
                     "Mixify",
-                    "'${target.title}' was offered ${quick.format.summary} as a manifest; " +
-                        "starting on YouTube and swapping to it under the music",
+                    "'${target.title}' has only a manifest and YouTube cannot serve it; " +
+                        "letting it fail once to declare its type",
                     about = videoId,
                 )
-                val handed = QualityUpgrade.settledForLess(
-                    mediaId = videoId,
-                    target = target,
-                    inFlight = CompletableDeferred(quick),
-                    playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
-                )
-                if (!handed) NerdStats.onLosslessRaceEnd(videoId)
-                return Resolved.YouTube(url)
-            }
-            // YouTube cannot serve it either, so there is nothing to start on
-            // and nothing to swap from. The manifest goes out as it is: it will
-            // fail its first read, and [replayAsManifest] rebuilds the item
-            // with the type declared and prepares it again. A cut before the
-            // first note beats a track that does not play at all.
-            TrackLog.w(
-                "Mixify",
-                "'${target.title}' has only a manifest and YouTube cannot serve it; " +
-                    "letting it fail once to declare its type",
-                about = videoId,
-            )
-            NerdStats.onLosslessRaceEnd(videoId)
-            return Resolved.Module(quick)
-        }
-
-        if (quick != null) {
-            // The modules got there first, so the YouTube walk is genuinely
-            // spare work now. Cancelling drops only this service's wait on it;
-            // [StreamResolver] parents the walk itself elsewhere and lets it
-            // finish into its own cache.
-            fallback.cancel()
-            // Everything that was asked for, ahead of the fallback: the
-            // ordinary good case, and the one with no seam in it.
-            if (!quick.belowRequest) {
                 NerdStats.onLosslessRaceEnd(videoId)
                 return Resolved.Module(quick)
             }
-            // Less than was asked for — but a lossy copy from a module still
-            // beats going back to YouTube for one. Worth a second look, and
-            // with this lookup already finished that look starts from scratch.
-            val settled = QualityUpgrade.settledForLess(
+
+            if (quick != null) {
+                // The modules got there first, so the YouTube walk is genuinely
+                // spare work now. Cancelling drops only this service's wait on it;
+                // [StreamResolver] parents the walk itself elsewhere and lets it
+                // finish into its own cache.
+                fallback.cancel()
+                // Everything that was asked for, ahead of the fallback: the
+                // ordinary good case, and the one with no seam in it.
+                if (!quick.belowRequest) {
+                    NerdStats.onLosslessRaceEnd(videoId)
+                    return Resolved.Module(quick)
+                }
+                // Less than was asked for — but a lossy copy from a module still
+                // beats going back to YouTube for one. Worth a second look, and
+                // with this lookup already finished that look starts from scratch.
+                val settled = QualityUpgrade.settledForLess(
+                    mediaId = videoId,
+                    target = target,
+                    playing = quick.format,
+                    servedBy = quick.sourceConfigId,
+                )
+                if (!settled) NerdStats.onLosslessRaceEnd(videoId)
+                return Resolved.Module(quick)
+            }
+
+            val url = runCatching { fallback.await().getOrThrow() }.getOrNull()
+            if (url == null) {
+                if (AppSettings.automaticFallbackEnabled.value) {
+                    val active = SourceRegistry.activeForPlayback().filterNot { it.kind == SourceKind.YOUTUBE }
+                    if (active.isNotEmpty()) {
+                        val secondaryFallback = runCatching {
+                            SourceResolver.bestAcross(active, target, SourceResolver.requestForNow())
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            TrackLog.w("Mixify", "secondary fallback failed: ${it.javaClass.simpleName}: ${it.message}", about = videoId)
+                        }.getOrNull()
+                        if (secondaryFallback != null) {
+                            val (source, stream) = secondaryFallback
+                            TrackLog.d("Mixify", "'${target.title}' YouTube stream failed; automatic fallback to ${source.displayName}", about = videoId)
+                            NerdStats.onLosslessRaceEnd(videoId)
+                            return Resolved.Module(stream)
+                        }
+                    }
+                }
+                throw (fallback.await().exceptionOrNull() ?: java.io.IOException("YouTube stream unavailable"))
+            }
+            // Marked pending only here, with the fallback's own bitrate in hand:
+            // that figure is the answer to "better than what?" the second look
+            // measures candidates against, and it isn't known until the client
+            // walk has picked a format. A lookup still running is handed over to
+            // be waited on rather than repeated; one that already finished with
+            // nothing leaves the second look to find its own candidates.
+            val pending = QualityUpgrade.settledForLess(
                 mediaId = videoId,
                 target = target,
-                playing = quick.format,
-                servedBy = quick.sourceConfigId,
+                inFlight = lookup.takeIf { lookup.isActive },
+                playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
             )
-            if (!settled) NerdStats.onLosslessRaceEnd(videoId)
-            return Resolved.Module(quick)
+            if (!pending) NerdStats.onLosslessRaceEnd(videoId)
+            return Resolved.YouTube(url)
+        } catch (e: CancellationException) {
+            lookup.cancel()
+            fallback.cancel()
+            throw e
         }
-
-        val url = fallback.await().getOrThrow()
-        // Marked pending only here, with the fallback's own bitrate in hand:
-        // that figure is the answer to "better than what?" the second look
-        // measures candidates against, and it isn't known until the client
-        // walk has picked a format. A lookup still running is handed over to
-        // be waited on rather than repeated; one that already finished with
-        // nothing leaves the second look to find its own candidates.
-        val pending = QualityUpgrade.settledForLess(
-            mediaId = videoId,
-            target = target,
-            inFlight = lookup.takeIf { lookup.isActive },
-            playing = NerdStats.pickedBitrateKbps(videoId)?.let { StreamFormat(kbps = it) },
-        )
-        if (!pending) NerdStats.onLosslessRaceEnd(videoId)
-        return Resolved.YouTube(url)
     }
 
     /**
@@ -6492,6 +6815,12 @@ class PlaybackService : MediaLibraryService() {
                     // makes it the right place to count from.
                     player.currentMediaItem?.toSong()?.let {
                         ListeningRecorder.onSample(it, player.duration)
+                        PlaybackHeatmapRecorder.onProgressTick(
+                            song = it,
+                            positionMs = player.currentPosition,
+                            durationMs = player.duration,
+                            speed = player.playbackParameters.speed,
+                        )
                     }
                     // Only two primitive preference values. Queue JSON is
                     // written from onTimelineChanged, never from this loop.
@@ -7599,11 +7928,28 @@ class PlaybackService : MediaLibraryService() {
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+
+        val componentName = rootIntent?.component?.className
+        val isLockScreenComponent = componentName == com.mixify.music.LockScreenActivity::class.java.name
+        val isLockScreenFinishing = com.mixify.music.LockScreenActivity.isFinishingLockTask &&
+            (SystemClock.elapsedRealtime() - com.mixify.music.LockScreenActivity.finishingLockTaskAt < 1000L)
+
+        val isLockScreenTask = isLockScreenComponent || (componentName == null && isLockScreenFinishing)
+
+        if (isLockScreenTask) {
+            com.mixify.music.LockScreenActivity.isFinishingLockTask = false
+            return
+        }
+
         if (AppSettings.stopOnTaskRemoved.value) {
             // A receiver left playing with nothing on the phone to drive it
             // would run out its few queued tracks and stop on its own anyway;
             // better to say so now than leave the TV on a casting screen.
             if (castPlayback.active) CastController.disconnect(resumeHere = false)
+            cancelLockScreenNotification()
+            try {
+                sendBroadcast(Intent(com.mixify.music.LockScreenActivity.ACTION_CLOSE_LOCK_SCREEN).setPackage(packageName))
+            } catch (_: Exception) {}
             // Both, or a swipe-away mid-crossfade leaves the outgoing track
             // playing on its own out of a service that is on its way out.
             eachPlayer { it.stop() }
@@ -7613,6 +7959,14 @@ class PlaybackService : MediaLibraryService() {
 
 
     override fun onDestroy() {
+        try {
+            unregisterReceiver(screenOnReceiver)
+        } catch (_: Exception) {}
+        cancelLockScreenNotification()
+        try {
+            val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            connectivityManager?.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {}
         liveCounter?.onServiceDestroyed()
         WearBridge.attachStreams(null)
         WearBridge.releaseSpeaker()
@@ -7639,6 +7993,12 @@ class PlaybackService : MediaLibraryService() {
         serviceLyricsJob?.cancel()
         serviceLyricsJob = null
         serviceLyrics = null
+        recoveryJob?.cancel()
+        recoveryJob = null
+        startupWatchdogJob?.cancel()
+        startupWatchdogJob = null
+        midSongWatchdogJob?.cancel()
+        midSongWatchdogJob = null
         cancelPrefetch()
         trackAnalyzer.release()
         loudnessRetryJob?.cancel()
@@ -7675,6 +8035,8 @@ class PlaybackService : MediaLibraryService() {
         // Last chance to get the current track's minutes onto disk: the scope is
         // cancelled a few lines down and the sampler goes with it.
         ListeningRecorder.onStopped()
+        PlaybackHeatmapRecorder.onStopped()
+        PlaybackHeatmapStore.flushAsync()
         // Discord, on the same terms as the ListenBrainz submit above: the
         // service scope is cancelled a few lines down, and a presence left up
         // would advertise a track that stopped when the process did — until
@@ -7853,6 +8215,8 @@ class PlaybackService : MediaLibraryService() {
         private val lockedTransport: (Boolean) -> Boolean,
         /** Cast or the watch, whichever is the speaker — its clock is what this reports. */
         private val cast: RemoteSpeaker,
+        private val onIdlePlayPrepare: (String?) -> Unit = {},
+        private val canPrepareIdle: (String?) -> Boolean = { true },
         private val getSubtitle: () -> String?,
     ) : ForwardingPlayer(player), CastSink {
 
@@ -8174,7 +8538,20 @@ class PlaybackService : MediaLibraryService() {
                 cast.play()
                 return
             }
+            if (wrappedPlayer.playbackState == Player.STATE_IDLE && wrappedPlayer.mediaItemCount > 0) {
+                onIdlePlayPrepare(wrappedPlayer.currentMediaItem?.mediaId)
+                wrappedPlayer.prepare()
+            }
             super.play()
+        }
+
+        override fun prepare() {
+            val mediaId = wrappedPlayer.currentMediaItem?.mediaId
+            if (wrappedPlayer.playbackState == Player.STATE_IDLE && !canPrepareIdle(mediaId)) {
+                PlaybackDebugLog.w("SessionPlayer.prepare blocked for terminally failed stream mediaId=$mediaId", about = mediaId)
+                return
+            }
+            super.prepare()
         }
 
         override fun pause() {
@@ -8203,6 +8580,10 @@ class PlaybackService : MediaLibraryService() {
             if (cast.active) {
                 if (playWhenReady) cast.play() else cast.pause()
                 return
+            }
+            if (playWhenReady && wrappedPlayer.playbackState == Player.STATE_IDLE && wrappedPlayer.mediaItemCount > 0) {
+                onIdlePlayPrepare(wrappedPlayer.currentMediaItem?.mediaId)
+                wrappedPlayer.prepare()
             }
             super.setPlayWhenReady(playWhenReady)
         }
@@ -8243,6 +8624,7 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToPrevious() {
             if (locked()) return
             onUserIntent()
+            crossfade.onSkipRequested()
             if (cast.active) {
                 castPrevious()
                 return
@@ -9382,19 +9764,12 @@ class PlaybackService : MediaLibraryService() {
          * follows restarts the same slow walk from zero, so the listener
          * waits *longer* under a tighter cap than a looser one.
          */
-        const val RESOLVE_TIMEOUT_MS = 120_000L
+        const val RESOLVE_TIMEOUT_MS = 20_000L
 
         /**
          * Cap on offering a YouTube track to a higher-ranked source.
-         *
-         * Nothing like [RESOLVE_TIMEOUT_MS], because the two are not the same
-         * kind of wait: that one bounds the only way to hear the track, this
-         * one bounds an optional upgrade over a stream YouTube will serve
-         * anyway. Generous enough for a cold module — index fetch, JS
-         * download, engine init, search, then the stream URL — and short
-         * enough that a dead server costs a pause rather than a stall.
          */
-        const val SUBSTITUTE_TIMEOUT_MS = 20_000L
+        const val SUBSTITUTE_TIMEOUT_MS = 10_000L
 
         /**
          * How much of a track has to be left for a mid-track quality swap to
@@ -9547,7 +9922,8 @@ class PlaybackService : MediaLibraryService() {
         const val DURATION_SETTLE_MS = 8_000L
 
         /** How many times one track is picked up off the floor — see [recoverFrom]. */
-        const val MAX_RECOVERIES = 2
+        const val MAX_RECOVERIES = PlaybackRecoveryPolicy.MAX_TRANSIENT_RETRIES
+        const val MAX_NETWORK_RECOVERIES = PlaybackRecoveryPolicy.MAX_TRANSIENT_RETRIES
 
         /**
          * How many tracks in a row may be skipped for a plain playback error
@@ -9571,6 +9947,7 @@ class PlaybackService : MediaLibraryService() {
          * before the same track is asked for again.
          */
         const val RECOVERY_DELAY_MS = 350L
+        const val MID_SONG_STALL_DEADLINE_MS = 10_000L
 
         /** Avoid hammering the radio endpoint while an empty AutoPlay queue heals. */
         const val AUTOPLAY_EMPTY_REFRESH_DELAY_MS = 2_000L

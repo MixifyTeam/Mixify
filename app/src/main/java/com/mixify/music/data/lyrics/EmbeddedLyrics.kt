@@ -65,6 +65,9 @@ object EmbeddedLyrics {
      * Touches the filesystem, so it runs on [Dispatchers.IO] regardless of
      * where it is called from.
      */
+    /** Whether the file reader can provide timed lyrics for the track. */
+    fun isSynced(@Suppress("UNUSED_PARAMETER") lines: List<LyricLine>): Boolean = true
+
     suspend fun forUri(context: Context, uriString: String): List<LyricLine>? =
         withContext(Dispatchers.IO) {
             val raw = runCatching { read(context, Uri.parse(uriString)) }

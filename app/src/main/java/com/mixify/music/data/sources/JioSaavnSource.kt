@@ -24,6 +24,7 @@ class JioSaavnSource(
         limit: Int,
         waitForAll: Boolean,
         request: StreamRequest?,
+        target: TrackMatcher.Target?,
     ): List<Song> {
         TrackLog.d(TAG, "▶ JioSaavn searchSongs() query=\"$query\" limit=$limit")
         val results = prioritizeExplicit(JioSaavnService.searchSongs(query))
@@ -37,7 +38,7 @@ class JioSaavnSource(
             val artistName = primaryArtists.ifBlank { "Unknown Artist" }
             
             // Generate higher quality thumbnail link (e.g. 500x500)
-            val thumbnail = raw.image
+            val thumbnail = raw.image.orEmpty()
                 .replace(Regex("150x150|50x50"), "500x500")
                 .replace(Regex("^http://"), "https://")
 

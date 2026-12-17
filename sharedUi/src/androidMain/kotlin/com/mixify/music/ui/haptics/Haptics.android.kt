@@ -68,6 +68,10 @@ private fun rhythmOf(haptic: Haptic): List<Beat> = when (haptic) {
         Beat(Beat.Kind.Tick, 0.4f, 0),
         Beat(Beat.Kind.Click, 0.75f, 18),
     )
+    Haptic.Slam -> listOf(
+        Beat(Beat.Kind.Tick, 0.5f, 0),
+        Beat(Beat.Kind.Click, 1.0f, 12),
+    )
     Haptic.ToggleOn -> listOf(
         Beat(Beat.Kind.Tick, 0.4f, 0),
         Beat(Beat.Kind.Click, 0.9f, 14),

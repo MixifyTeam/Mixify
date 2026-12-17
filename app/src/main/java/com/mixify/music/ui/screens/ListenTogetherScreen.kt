@@ -1,9 +1,13 @@
 package com.mixify.music.ui.screens
 
 import com.mixify.music.ui.icons.SfIcons
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.text.format.DateFormat
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -88,12 +92,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mixify.music.R
+import com.mixify.music.data.listentogether.ChatUiState
 import com.mixify.music.data.listentogether.JamInviteLink
 import com.mixify.music.data.listentogether.ListenTogether
+import com.mixify.music.data.listentogether.ListenTogetherChatNotifications
 import com.mixify.music.data.listentogether.PartyActivity
 import com.mixify.music.data.listentogether.PartyMember
 import com.mixify.music.data.listentogether.ServerConnectionState
 import com.mixify.music.data.listentogether.ServerUrlError
+import com.mixify.music.data.settings.AppSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -140,6 +147,9 @@ fun ListenTogetherScreen(
      * @see PartyServerEditor for why it cannot live on this screen.
      */
     onEditServer: () -> Unit,
+    onOpenNearbyJam: () -> Unit = {},
+    openChatSignal: Int = 0,
+    onOpenChatHandled: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -147,9 +157,12 @@ fun ListenTogetherScreen(
     val scope = rememberCoroutineScope()
 
     val state by ListenTogether.state.collectAsStateWithLifecycle()
+    val chatState by ListenTogether.chatState.collectAsStateWithLifecycle()
     val customServer by ListenTogether.customServerUrl.collectAsStateWithLifecycle()
     val connectionState by ListenTogether.serverConnectionState.collectAsStateWithLifecycle()
     val activity by ListenTogether.activity.collectAsStateWithLifecycle()
+    val chatNotificationsEnabled by AppSettings.listenTogetherChatNotifications.collectAsStateWithLifecycle()
+    val chatPreviewsEnabled by AppSettings.listenTogetherChatPreviews.collectAsStateWithLifecycle()
 
     var codeInput by remember(inviteCode) { mutableStateOf(inviteCode.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
@@ -158,6 +171,38 @@ fun ListenTogetherScreen(
     var maxMembers by remember { mutableIntStateOf(5) }
     var pendingServerSwitchInvite by remember { mutableStateOf<Pair<String, String>?>(null) }
     var sheet by remember { mutableStateOf<PartySheet?>(null) }
+    var chatSheetOpen by remember { mutableStateOf(false) }
+    var chatDraft by remember { mutableStateOf("") }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { /* Refusing keeps in-app heads-up banners active while suppressing tray notifications. */ }
+
+    LaunchedEffect(state.inParty) {
+        if (state.inParty && ListenTogetherChatNotifications.consumeShouldPromptPermissionOnPartyEnter(context)) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(openChatSignal, state.inParty) {
+        if (openChatSignal > 0 && state.inParty) {
+            chatSheetOpen = true
+            onOpenChatHandled()
+        }
+    }
+
+    DisposableEffect(state.inParty) {
+        if (state.inParty) {
+            ListenTogether.setChatPanelOpen(true)
+        } else {
+            chatSheetOpen = false
+            chatDraft = ""
+            ListenTogether.setChatPanelOpen(false)
+        }
+        onDispose {
+            ListenTogether.setChatPanelOpen(false)
+        }
+    }
 
     // Hoisted so a sheet can be *animated* away rather than dropped out of the
     // composition, which is the only way one sheet can hand over to another:
@@ -243,7 +288,7 @@ fun ListenTogetherScreen(
     // the populated code while the sign-in page is open.
     LaunchedEffect(inviteCode, inviteServer, signedIn) {
         val code = inviteCode ?: return@LaunchedEffect
-        if (!signedIn || busy) return@LaunchedEffect
+        if (busy) return@LaunchedEffect
 
         val activeServer = (ListenTogether.activePartyServerBase() ?: ListenTogether.effectiveIdleServerBase()).trim().trimEnd('/')
         val targetServer = inviteServer?.trim()?.trimEnd('/')
@@ -361,7 +406,7 @@ fun ListenTogetherScreen(
                     maxMembers = maxMembers,
                     onMaxMembersChange = { maxMembers = it.coerceIn(2, 10) },
                     busy = busy,
-                    enabled = signedIn && ListenTogether.hasServer,
+                    enabled = ListenTogether.hasServer,
                     error = failure,
                     onCreate = {
                         busy = true
@@ -387,7 +432,7 @@ fun ListenTogetherScreen(
                         failure = null
                     },
                     busy = busy,
-                    enabled = signedIn && ListenTogether.hasServer,
+                    enabled = ListenTogether.hasServer,
                     error = failure,
                     onSubmit = { openPartyPreview(codeInput, null) },
                 )
@@ -461,6 +506,10 @@ fun ListenTogetherScreen(
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
+                    onNearbyJam = {
+                        sheet = null
+                        onOpenNearbyJam()
+                    },
                 )
             }
         }
@@ -474,21 +523,12 @@ fun ListenTogetherScreen(
     ) {
         SettingsPageTitle(stringResource(R.string.listen_together))
 
-        if (!signedIn) {
-            SettingsGroup(footer = stringResource(R.string.listen_together_sign_in_footer), topSpacing = 0.dp) {
-                SettingsRow(
-                    icon = SfIcons.Login,
-                    title = stringResource(R.string.sign_in),
-                    subtitle = stringResource(R.string.not_signed_in),
-                    onClick = onSignIn,
-                )
-            }
-        }
+        // Sign-in block removed — Listen Together now works without login.
 
         if (!state.inParty) {
             PartyLanding(
                 avatarUrl = ListenTogether.myAvatarUrl(),
-                enabled = signedIn && ListenTogether.hasServer && !busy,
+                enabled = ListenTogether.hasServer && !busy,
                 // The last attempt's message does not belong on the next one.
                 onCreate = {
                     failure = null
@@ -498,10 +538,18 @@ fun ListenTogetherScreen(
                     failure = null
                     sheet = PartySheet.JoinCode
                 },
+                onNearbyJam = onOpenNearbyJam,
             )
         } else {
             InAParty(
                 state = state,
+                chatState = chatState,
+                chatDraft = chatDraft,
+                onChatDraftChange = { chatDraft = it },
+                onSendChat = ListenTogether::sendChatMessage,
+                onClearChatError = ListenTogether::clearChatError,
+                onRetryChatEncryption = ListenTogether::retryChatEncryption,
+                onExpandChat = { chatSheetOpen = true },
                 onCopy = { clipboard.setText(AnnotatedString(state.code.orEmpty())) },
                 onShare = { sheet = PartySheet.Invite },
                 onShareLink = shareInvite,
@@ -530,6 +578,66 @@ fun ListenTogetherScreen(
                     modifier = Modifier.padding(start = GROUP_INSET + 4.dp, end = GROUP_INSET + 4.dp, top = 12.dp),
                 )
             }
+        }
+
+        val toggleChatNotifs: (Boolean) -> Unit = { enabled ->
+            AppSettings.setListenTogetherChatNotifications(enabled)
+            if (!enabled) {
+                ListenTogetherChatNotifications.dismissBanner()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !ListenTogetherChatNotifications.hasPostNotificationsPermission(context)
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        val missingSystemPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            chatNotificationsEnabled &&
+            !ListenTogetherChatNotifications.hasPostNotificationsPermission(context)
+
+        SettingsGroup(
+            header = stringResource(R.string.listen_together_chat_notif_section),
+            footer = buildString {
+                append(stringResource(R.string.listen_together_chat_notif_footer))
+                if (missingSystemPermission) {
+                    append("\n\n")
+                    append(stringResource(R.string.listen_together_chat_notif_permission_needed))
+                }
+            },
+        ) {
+            SettingsRow(
+                icon = SfIcons.Translate,
+                title = stringResource(R.string.listen_together_chat_notif_enabled),
+                subtitle = stringResource(R.string.listen_together_chat_notif_enabled_subtitle),
+                trailing = {
+                    IosSwitch(
+                        checked = chatNotificationsEnabled,
+                        onCheckedChange = toggleChatNotifs,
+                    )
+                },
+                onClick = { toggleChatNotifs(!chatNotificationsEnabled) },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.VisibilityOff,
+                title = stringResource(R.string.listen_together_chat_notif_previews),
+                subtitle = stringResource(R.string.listen_together_chat_notif_previews_subtitle),
+                enabled = chatNotificationsEnabled,
+                trailing = {
+                    IosSwitch(
+                        checked = chatPreviewsEnabled,
+                        onCheckedChange = AppSettings::setListenTogetherChatPreviews,
+                        enabled = chatNotificationsEnabled,
+                    )
+                },
+                onClick = { AppSettings.setListenTogetherChatPreviews(!chatPreviewsEnabled) },
+            )
+            RowDivider()
+            SettingsRow(
+                icon = SfIcons.VolumeUp,
+                title = stringResource(R.string.listen_together_chat_notif_sound_settings),
+                subtitle = stringResource(R.string.listen_together_chat_notif_sound_settings_subtitle),
+                onClick = { ListenTogetherChatNotifications.openChannelNotificationSettings(context) },
+            )
         }
 
         // Last, and empty by default. Nobody setting up a party needs to think
@@ -576,6 +684,19 @@ fun ListenTogetherScreen(
         }
 
         Spacer(Modifier.height(32.dp))
+    }
+
+    if (chatSheetOpen && state.inParty) {
+        PartyChatSheet(
+            chatState = chatState,
+            memberCount = state.members.size,
+            draft = chatDraft,
+            onDraftChange = { chatDraft = it },
+            onSend = ListenTogether::sendChatMessage,
+            onClearError = ListenTogether::clearChatError,
+            onRetryEncryption = ListenTogether::retryChatEncryption,
+            onDismiss = { chatSheetOpen = false },
+        )
     }
 }
 
@@ -829,6 +950,13 @@ private fun CodeCell(
 @Composable
 private fun InAParty(
     state: ListenTogether.State,
+    chatState: ChatUiState,
+    chatDraft: String,
+    onChatDraftChange: (String) -> Unit,
+    onSendChat: (String) -> Boolean,
+    onClearChatError: () -> Unit,
+    onRetryChatEncryption: () -> Unit,
+    onExpandChat: () -> Unit,
     onCopy: () -> Unit,
     onShare: () -> Unit,
     onShareLink: () -> Unit,
@@ -868,6 +996,17 @@ private fun InAParty(
     }
 
     NowPlayingInTheParty(state)
+
+    PartyChatCard(
+        chatState = chatState,
+        memberCount = state.members.size,
+        draft = chatDraft,
+        onDraftChange = onChatDraftChange,
+        onSend = onSendChat,
+        onClearError = onClearChatError,
+        onRetryEncryption = onRetryChatEncryption,
+        onExpand = onExpandChat,
+    )
 
     SettingsGroup(
         header = stringResource(

@@ -45,6 +45,9 @@ enum class Haptic {
 
     /** Something growing to fill the screen, e.g. the mini player opening. */
     Expand,
+
+    /** A strong landing used by Replay reveals. */
+    Slam,
 }
 
 /**

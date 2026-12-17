@@ -2,6 +2,7 @@ package com.mixify.music.playback
 
 import android.net.Uri
 import android.util.Log
+import com.mixify.music.data.PlaybackDebugLog
 import com.mixify.music.data.TrackLog
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -80,8 +81,13 @@ class ChunkedDataSource(
             // handed anywhere. A dead Tidal URL surfaced as a bare
             // ExoPlaybackException with not one line naming the server that
             // produced it or the status it produced.
-            try {
-                return upstream.open(dataSpec)
+            return try {
+                upstream.open(dataSpec).also { opened ->
+                    PlaybackDebugLog.d(
+                        "ChunkedDataSource passthrough open OK len=$opened pos=$position " +
+                            "stream=[${PlaybackDebugLog.describeUrl(dataSpec.uri.toString())}]",
+                    )
+                }
             } catch (e: Exception) {
                 if (e !is InterruptedIOException) {
                     // `host` is null exactly when the URL was too broken to
@@ -89,6 +95,12 @@ class ChunkedDataSource(
                     // back to the string itself rather than logging "null".
                     val who = dataSpec.uri.host ?: dataSpec.uri.toString().take(120)
                     TrackLog.w(TAG, "$who refused the stream: ${e.message}")
+                    val code = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                    PlaybackDebugLog.w(
+                        "ChunkedDataSource passthrough open FAILED http=$code pos=$position " +
+                            "stream=[${PlaybackDebugLog.describeUrl(dataSpec.uri.toString())}]",
+                        error = e,
+                    )
                     report(dataSpec, e)
                 }
                 throw e
@@ -115,6 +127,12 @@ class ChunkedDataSource(
             .build()
         try {
             upstream.open(spec)
+            if (position == 0L) {
+                PlaybackDebugLog.d(
+                    "ChunkedDataSource first chunk open OK range=0-${length - 1} " +
+                        "stream=[${PlaybackDebugLog.describeUrl(spec.uri.toString())}]",
+                )
+            }
         } catch (e: Exception) {
             // Which client minted the URL is the first thing worth knowing when
             // a range is refused, and it isn't recoverable from anywhere else by
@@ -125,6 +143,12 @@ class ChunkedDataSource(
                     TAG,
                     "range $position-${position + length - 1} refused for " +
                         "${spec.uri.getQueryParameter("c")}: ${e.message}",
+                )
+                val code = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                PlaybackDebugLog.w(
+                    "ChunkedDataSource chunk FAILED http=$code range=$position-${position + length - 1} " +
+                        "stream=[${PlaybackDebugLog.describeUrl(spec.uri.toString())}]",
+                    error = e,
                 )
                 // This is the only place a refusal of the *real* fetch is seen.
                 // Left here it is just a failed track; handed back, it is the

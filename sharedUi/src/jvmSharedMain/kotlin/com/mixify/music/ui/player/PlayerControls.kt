@@ -209,9 +209,15 @@ internal fun PlayerScrubber(
     transitionWindow: ClosedFloatingPointRange<Float>?,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
+    trackId: String = "",
+    scrubbing: Boolean = false,
+    controlsLocked: Boolean = false,
+    compact: Boolean = false,
+    onJumpToMs: ((Long) -> Unit)? = null,
+    onBlockedControl: () -> Unit = {},
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
-    val shown = shown()
+    val shownFraction = shown()
     // Held as a State and read only inside the bar's draw: the blend republishes
     // every fade tick, and collecting it by value here would recompose the
     // scrubber and its labels thirty times a second for a change only the
@@ -221,8 +227,25 @@ internal fun PlayerScrubber(
     // One clock for the bar and the "Mixing" label, so they breathe on the same beat.
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation)
     Column(Modifier.fillMaxWidth()) {
+        if (trackId.isNotBlank()) {
+            PlaybackHeatmapSection(
+                trackId = trackId,
+                durationMs = durationMs,
+                shown = { shownFraction },
+                scrubbing = scrubbing,
+                hiddenByOverlay = loading || mixing,
+                controlsLocked = controlsLocked,
+                compact = compact,
+                reduceAnimation = reduceAnimation,
+                onScrub = onScrub,
+                onScrubFinished = onScrubFinished,
+                onJumpToMs = { targetMs -> onJumpToMs?.invoke(targetMs) },
+                onBlockedControl = onBlockedControl,
+                modifier = Modifier.offset(y = 9.dp),
+            )
+        }
         ThinSlider(
-            value = shown,
+            value = shownFraction,
             onValueChange = onScrub,
             onValueChangeFinished = onScrubFinished,
             loading = loading,
@@ -242,12 +265,12 @@ internal fun PlayerScrubber(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = formatTime((shown * durationMs).toLong()),
+                    text = formatTime((shownFraction * durationMs).toLong()),
                     style = MaterialTheme.typography.labelMedium,
                     color = LocalPlayerTint.current.copy(alpha = 0.55f),
                 )
                 Text(
-                    text = "-" + formatTime(durationMs - (shown * durationMs).toLong()),
+                    text = "-" + formatTime(durationMs - (shownFraction * durationMs).toLong()),
                     style = MaterialTheme.typography.labelMedium,
                     color = LocalPlayerTint.current.copy(alpha = 0.55f),
                 )

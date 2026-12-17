@@ -351,6 +351,50 @@ object ListeningStats {
         }
     }
 
+    /**
+     * Reads one complete calendar year for the annual Replay story.
+     *
+     * This is a projection over the existing monthly aggregate files. It never
+     * records, rewrites, imports, or deletes listening history.
+     */
+    suspend fun year(year: Int): ReplayYearData = withContext(Dispatchers.IO) {
+        flushAndAwait()
+        val today = LocalDate.now()
+        val yearMonths = months().filter { it.year == year }
+        val merged = MergedBucket()
+        val dayMs = HashMap<String, Long>()
+        val monthTops = ArrayList<ReplayMonthTop>()
+
+        yearMonths.forEach { month ->
+            val bucket = read(month.toString()) ?: return@forEach
+            merged.add(bucket)
+            bucket.days.forEach { (day, ms) ->
+                val key = "\${bucket.month}-%02d".format(Locale.ROOT, day)
+                dayMs[key] = (dayMs[key] ?: 0L) + ms
+            }
+            MergedBucket().apply { add(bucket) }
+                .toSummary(ReplayPeriod.THIS_YEAR, today)
+                .songs.firstOrNull()
+                ?.let { monthTops += ReplayMonthTop(month, it) }
+        }
+
+        val summary = merged.toSummary(ReplayPeriod.THIS_YEAR, today)
+            .copy(label = year.toString())
+
+        val busiestDaySong = summary.busiestDay?.let { date ->
+            summary.songs
+                .maxByOrNull { song ->
+                    yearMonths.sumOf { month ->
+                        read(month.toString())?.tracks
+                            ?.firstOrNull { it.id == song.song.videoId }
+                            ?.days?.get(date)?.ms ?: 0L
+                    }
+                }?.song
+        }
+
+        ReplayYearData(year, summary, dayMs, monthTops, busiestDaySong)
+    }
+
     /** Every month with a file, oldest first. */
     fun months(): List<YearMonth> {
         if (!ready) return emptyList()
@@ -990,6 +1034,18 @@ data class RankedEntry(
 
 /** A song row, which keeps the whole [Song] so tapping it can play it. */
 data class RankedSong(val song: Song, val ms: Long, val plays: Int)
+
+/** One calendar year projected from Mixify's existing listening buckets. */
+data class ReplayYearData(
+    val year: Int,
+    val summary: ReplaySummary,
+    val dayMs: Map<String, Long>,
+    val monthTops: List<ReplayMonthTop>,
+    val busiestDaySong: Song?,
+)
+
+/** One month's top song in the annual story. */
+data class ReplayMonthTop(val month: YearMonth, val song: RankedSong)
 
 /** How far back a Replay reaches. */
 enum class ReplayPeriod(val chip: String) {

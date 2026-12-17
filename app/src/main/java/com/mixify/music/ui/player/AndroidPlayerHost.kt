@@ -23,6 +23,8 @@ import com.mixify.music.data.lyrics.LyricsTranslation
 import com.mixify.music.data.model.Song
 import com.mixify.music.data.settings.AppSettings
 import com.mixify.music.data.settings.LastPlayerScreen
+import com.mixify.music.data.stats.PlaybackHeatmapStore
+import com.mixify.music.data.stats.TrackHeatmapSnapshot
 import com.mixify.music.playback.AudioOutputStatus
 import com.mixify.music.playback.AudioRouting
 import com.mixify.music.playback.audio.bitperfect.BitPerfectOutput
@@ -37,6 +39,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -93,6 +96,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val syncedLyrics get() = AppSettings.syncedLyrics
         override val translationLanguage get() = AppSettings.translationLanguage
         override val versionAlignmentInProgress get() = AppSettings.versionAlignmentInProgress
+        override val showPlaybackHeatmap get() = AppSettings.showPlaybackHeatmap
+        override val showJumpToMostReplayed get() = AppSettings.showJumpToMostReplayed
 
         override fun setLastPlayerScreen(value: LastPlayerScreen) = AppSettings.setLastPlayerScreen(value)
         override fun setLyricsOffsetMs(value: Int) = AppSettings.setLyricsOffsetMs(value)
@@ -172,9 +177,15 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     }
 
     override val party: StateFlow<PartyUi> by lazy {
-        ListenTogether.state
-            .map { it.toPartyUi() }
-            .stateIn(scope, SharingStarted.Eagerly, ListenTogether.state.value.toPartyUi())
+        combine(ListenTogether.state, ListenTogether.chatState) { partyState, chatState ->
+            partyState.toPartyUi(unreadChatCount = if (partyState.inParty) chatState.unreadCount else 0)
+        }.stateIn(
+            scope,
+            SharingStarted.Eagerly,
+            ListenTogether.state.value.toPartyUi(
+                unreadChatCount = if (ListenTogether.state.value.inParty) ListenTogether.chatState.value.unreadCount else 0,
+            ),
+        )
     }
 
     override suspend fun translateLyrics(
@@ -243,6 +254,9 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         request: LyricsShareRequest,
         onDismiss: () -> Unit,
     ) = AndroidLyricsShareSheet(hazeState = hazeState, request = request, onDismiss = onDismiss)
+
+    override fun observeTrackHeatmap(trackId: String, durationMs: Long): Flow<TrackHeatmapSnapshot> =
+        PlaybackHeatmapStore.observe(trackId, durationMs)
 }
 
 /**
@@ -266,12 +280,13 @@ private fun AudioOutputStatus.Snapshot.toOutputFormat(bitPerfect: BitPerfectOutp
     )
 }
 
-private fun ListenTogether.State.toPartyUi() = PartyUi(
+private fun ListenTogether.State.toPartyUi(unreadChatCount: Int = 0) = PartyUi(
     inParty = inParty,
     controlsLocked = controlsLocked,
     members = members,
     you = you,
     code = code,
+    unreadChatCount = unreadChatCount,
 )
 
 /**

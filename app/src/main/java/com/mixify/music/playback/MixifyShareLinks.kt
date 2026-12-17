@@ -19,4 +19,11 @@ object MixifyShareLinks {
         val variant = if (BuildConfig.APPLICATION_ID == "com.mixify.app.dev") "&app=dev" else ""
         return "https://mixify.co.in/open?playlist=$encodedId$variant"
     }
+
+    fun browse(browseId: String): String? {
+        if (!browseId.matches(Regex("[A-Za-z0-9_-]+"))) return null
+        val encodedId = java.net.URLEncoder.encode(browseId, "UTF-8")
+        val variant = if (BuildConfig.APPLICATION_ID == "com.mixify.app.dev") "&app=dev" else ""
+        return "https://mixify.co.in/open?browse=$encodedId$variant"
+    }
 }

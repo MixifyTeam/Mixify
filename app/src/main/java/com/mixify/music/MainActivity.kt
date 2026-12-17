@@ -23,6 +23,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -119,6 +120,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -129,11 +131,16 @@ import com.mixify.music.auth.DiscordLoginScreen
 import com.mixify.music.auth.SpotifyLoginScreen
 import com.mixify.music.auth.WebSessionMode
 import com.mixify.music.auth.YtMusicLoginScreen
+import com.mixify.music.ui.components.thumbnailBorder
+import com.mixify.music.ui.icons.SfIcons
 import com.mixify.music.data.AppUpdateChecker
+import com.mixify.music.data.LikeState
 import com.mixify.music.data.LocalMediaRepository
 import com.mixify.music.data.listentogether.JamInviteLink
 import com.mixify.music.data.listentogether.ListenTogether
+import com.mixify.music.data.listentogether.PartyChatDeepLink
 import com.mixify.music.data.listentogether.partyQueueIndexOf
+import com.mixify.music.ui.screens.ListenTogetherChatBannerOverlay
 import com.mixify.music.data.NerdStats
 import com.mixify.music.data.TrackLog
 import com.mixify.music.data.innertube.InnertubeParser
@@ -184,6 +191,11 @@ import com.mixify.music.ui.screens.SPOTIFY_BROWSE_ID
 import com.mixify.music.ui.screens.libraryLinks
 import com.mixify.music.ui.screens.CACHE_FOLDER_BROWSE_ID
 import com.mixify.music.ui.screens.ListenTogetherScreen
+import com.mixify.music.ui.screens.NearbyJamScreen
+import com.mixify.music.ui.screens.NearbyJamInviteOverlay
+import com.mixify.music.ui.screens.CompactActiveJamIndicator
+import com.mixify.music.data.nearbyjam.JamStep
+import com.mixify.music.data.nearbyjam.NearbyJamService
 import com.mixify.music.ui.screens.PartyServerEditor
 import com.mixify.music.ui.screens.SignatureApiEditor
 import com.mixify.music.ui.screens.SettingsScreen
@@ -289,6 +301,7 @@ import com.mixify.music.ui.components.topBarContentPadding
 import com.mixify.music.ui.components.topBarHeight
 import com.mixify.music.ui.components.AppLanguageDialog
 import com.mixify.music.ui.components.TranslationLanguageDialog
+import com.mixify.music.ui.components.CustomizeHomeDialog
 import com.mixify.music.ui.components.LyricsSourcesDialog
 import com.mixify.music.ui.components.ServerEditorHost
 import com.mixify.music.ui.components.UpdateAvailableDialog
@@ -305,6 +318,9 @@ import com.mixify.music.ui.screens.MoodGridPage
 import com.mixify.music.ui.player.NowPlayingScreen
 import com.mixify.music.ui.player.MusicVideoEngine
 import com.mixify.music.ui.player.PlayerSheetMotion
+import com.mixify.music.data.stats.HeatmapProcessor
+import com.mixify.music.data.stats.PlaybackHeatmapStore
+import com.mixify.music.data.stats.TrackHeatmapSnapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.window.DialogWindowProvider
@@ -355,6 +371,12 @@ import com.mixify.music.ui.replay.ReplayShareSheet
 import com.mixify.music.ui.replay.ReplayStories
 import com.mixify.music.ui.replay.ReplayStoryPage
 import com.mixify.music.ui.replay.rememberReplayState
+import com.mixify.music.ui.replay.year.ReplayYear
+import com.mixify.music.ui.replay.year.ReplayYearHost
+import com.mixify.music.ui.replay.year.rememberReplayYear
+
+import com.mixify.music.ui.screens.ReplayYearBadge
+import com.mixify.music.ui.screens.ReplayYearButton
 import com.mixify.music.ui.theme.MixifyTheme
 import com.mixify.music.ui.theme.rememberArtworkPalette
 import com.mixify.music.data.canvas.AppleArtistArtRepository
@@ -397,6 +419,7 @@ class MainActivity : AppCompatActivity() {
         // the request already standing by the time MixifyApp first reads it.
         PlayerDeepLink.consume(intent)
         JamInviteLink.consume(intent)
+        PartyChatDeepLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         setContent {
@@ -505,6 +528,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         PlayerDeepLink.consume(intent)
         JamInviteLink.consume(intent)
+        PartyChatDeepLink.consume(intent)
         MusicLink.consume(intent)
     }
 }
@@ -652,6 +676,7 @@ private fun MixifyApp(
     var editingPartyServer by remember { mutableStateOf(false) }
     var editingSignatureApi by remember { mutableStateOf(false) }
     var librarySortMenuOpen by remember { mutableStateOf(false) }
+    var showCustomizeHome by remember { mutableStateOf(false) }
     var showLyricsSources by remember { mutableStateOf(false) }
     var showAppLanguage by remember { mutableStateOf(false) }
     var showTranslationLanguage by remember { mutableStateOf(false) }
@@ -761,6 +786,7 @@ private fun MixifyApp(
     }
     val autoplay by AppSettings.autoplay.collectAsStateWithLifecycle()
     val partyState by ListenTogether.state.collectAsStateWithLifecycle()
+    val partyChatState by ListenTogether.chatState.collectAsStateWithLifecycle()
     // The same answer the playback service acts on, rather than a second one
     // derived here — see [autoplayEnabledFor]. Drawing the local preference in
     // a party made the toggle lie in both directions: a listener whose own
@@ -828,6 +854,17 @@ private fun MixifyApp(
     val homeRecentlyPlayedLoading by viewModel.homeRecentlyPlayedLoading.collectAsStateWithLifecycle()
     val topPicks by viewModel.topPicks.collectAsStateWithLifecycle()
     val topPicksLoading by viewModel.topPicksLoading.collectAsStateWithLifecycle()
+    val localSpeedDialItems by viewModel.localSpeedDialItems.collectAsStateWithLifecycle()
+    val speedDial by AppSettings.speedDial.collectAsStateWithLifecycle()
+    val replaceMusicVideos by AppSettings.replaceMusicVideos.collectAsStateWithLifecycle()
+    val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
+    val hideVideosFromHome by AppSettings.hideVideosFromHome.collectAsStateWithLifecycle()
+    val hideTopPicks by AppSettings.hideTopPicks.collectAsStateWithLifecycle()
+    val hideFindYourMood by AppSettings.hideFindYourMood.collectAsStateWithLifecycle()
+    val hideCategoryChips by AppSettings.hideCategoryChips.collectAsStateWithLifecycle()
+    val squareVideoThumbnails by AppSettings.squareVideoThumbnails.collectAsStateWithLifecycle()
+    val hiddenHomeSections by AppSettings.hiddenHomeSections.collectAsStateWithLifecycle()
+    val homeSectionOrder by AppSettings.homeSectionOrder.collectAsStateWithLifecycle()
 
     // The top bar's icon is the quiet, always-there nudge; this is the
     // once-per-launch popup version of the same news. `updateDialogShown`
@@ -869,9 +906,38 @@ private fun MixifyApp(
         override = AppSettings.streamCeilingOverride.collectAsStateWithLifecycle().value,
     )
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val nearbyJamState by NearbyJamService.manager.uiState.collectAsStateWithLifecycle()
+    val hasActiveJam = nearbyJamState.step == JamStep.CONNECTED ||
+        nearbyJamState.step == JamStep.JOINED ||
+        nearbyJamState.connectedPeers.isNotEmpty() ||
+        nearbyJamState.isDiscovering ||
+        nearbyJamState.isBusy ||
+        (nearbyJamState.isHost && !nearbyJamState.activeRoomCode.isNullOrBlank() && nearbyJamState.isAdvertising)
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
+    val incomingPartyChatRequest by PartyChatDeepLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
+    var openPartyChatSignal by remember { mutableIntStateOf(0) }
+
+    val openPartyChat: (String?) -> Unit = { targetCode ->
+        val active = ListenTogether.state.value
+        if (active.inParty && (targetCode.isNullOrBlank() || active.code.equals(targetCode, ignoreCase = true))) {
+            dismissPlayer()
+            replayStory = null
+            showReplayShare = false
+            webSession = null
+            if (navigator.visibleRoute() != AppRoute.ListenTogether) {
+                navigator.push(AppRoute.ListenTogether)
+            }
+            openPartyChatSignal++
+        }
+    }
+
+    LaunchedEffect(incomingPartyChatRequest) {
+        val request = incomingPartyChatRequest ?: return@LaunchedEffect
+        openPartyChat(request.roomCode)
+        PartyChatDeepLink.handled()
+    }
 
     // An invite is navigation and an action: reveal the Jam settings page now,
     // then let that page join once an account is available. Keeping the code
@@ -953,15 +1019,29 @@ private fun MixifyApp(
     val offlineLiked by OfflinePlaylists.liked.collectAsStateWithLifecycle()
     val offlinePlaylists by OfflinePlaylists.playlists.collectAsStateWithLifecycle()
     val offlinePlaylistGroups = remember(offlinePlaylists) { offlinePlaylists.map { it.toGroup() } }
+    val localLikedSongs by com.mixify.music.data.LocalLikedStore.songs.collectAsStateWithLifecycle()
+    val localLikedVideoIds by com.mixify.music.data.LocalLikedStore.likedVideoIds.collectAsStateWithLifecycle()
     val likeStatusOf: (Song) -> LikeStatus = { song ->
         val uri = song.localUri
         when {
             uri != null -> if (uri in offlineLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT
+            LikeState.overrides.value[song.videoId] != null -> LikeState.overrides.value[song.videoId]!!
+            song.videoId in localLikedVideoIds -> LikeStatus.LIKE
             else -> likeStatuses[song.videoId] ?: LikeStatus.INDIFFERENT
         }
     }
     val toggleLikeOf: (Song) -> Unit = { song ->
-        if (song.localUri != null) OfflinePlaylists.toggleLike(song) else viewModel.toggleLike(song.videoId)
+        if (song.localUri != null) {
+            OfflinePlaylists.toggleLike(song)
+        } else if (signedIn) {
+            viewModel.toggleLike(song.videoId, song)
+        } else {
+            val nowLiked = com.mixify.music.data.LocalLikedStore.toggleLike(song)
+            LikeState.set(song.videoId, if (nowLiked) LikeStatus.LIKE else LikeStatus.INDIFFERENT)
+            if (!nowLiked) {
+                viewModel.dropFromLiked(song.videoId)
+            }
+        }
     }
     // Which tracks are being held on YouTube's own upload, so the player's menu
     // offers the way back out of a revert rather than the revert again.
@@ -995,7 +1075,22 @@ private fun MixifyApp(
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
     val localPlaylists by com.mixify.music.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
-    val localPlaylistItems = localPlaylists.map { playlist ->
+    val localLikedItems = remember(localLikedSongs, signedIn) {
+        if (localLikedSongs.isNotEmpty() || !signedIn) {
+            listOf(
+                ShelfItem(
+                    title = context.getString(R.string.auto_liked),
+                    subtitle = context.getString(R.string.local_playlist_subtitle, localLikedSongs.size),
+                    thumbnailUrl = localLikedSongs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl,
+                    videoId = null,
+                    browseId = com.mixify.music.data.LocalLikedStore.BROWSE_ID,
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+    val localPlaylistItems = localLikedItems + localPlaylists.map { playlist ->
         ShelfItem(
             title = playlist.title,
             subtitle = stringResource(R.string.local_playlist_subtitle, playlist.songs.size),
@@ -1023,6 +1118,7 @@ private fun MixifyApp(
         val folder = LocalGroups.folderOf(open) ?: open
         if (openPage.songs !is UiState.Loading &&
             (folder == "local:downloads" || folder == CACHE_FOLDER_BROWSE_ID || Downloads.recordIdOf(open) != null ||
+                open == com.mixify.music.data.LocalLikedStore.BROWSE_ID ||
                 com.mixify.music.data.spotify.LocalPlaylistStore.getPlaylist(open) != null)
         ) {
             viewModel.reloadLocalDetail(open)
@@ -1079,8 +1175,15 @@ private fun MixifyApp(
     }
     LaunchedEffect(queueNotice?.id) {
         val shown = queueNotice ?: return@LaunchedEffect
-        delay(3_000)
+        delay(if (shown.message == player.error) 4_500 else 3_000)
         if (queueNotice?.id == shown.id) queueNotice = null
+    }
+    LaunchedEffect(player.error, player.song?.videoId) {
+        val errorMessage = player.error ?: return@LaunchedEffect
+        // Wait past PlaybackService.RECOVERY_DELAY_MS so quick self-recovering
+        // hiccups don't flash an error notice before playback starts.
+        delay(450)
+        showQueueNotice(errorMessage)
     }
     // Why a control did nothing, on the same strip above the mini player that
     // already answers "added to queue". Reached from every surface that had a
@@ -1588,10 +1691,26 @@ private fun MixifyApp(
      * where the surrounding list *is* the thing the user asked for.
      */
     val playRadio: (Song, QueueSource) -> Unit = { song, source ->
-        playRequestGeneration++
+        val request = ++playRequestGeneration
         activeRadioSeed = null
         scope.launch {
             if (refusedByHost()) return@launch
+            val effectiveSong = if (
+                song.isVideo &&
+                source.type == PlaybackSourceType.HOME &&
+                AppSettings.replaceMusicVideos.value
+            ) {
+                val resolved = YtMusicRepository.cachedAudioVersion(song.videoId)
+                    ?: runCatching { YtMusicRepository.resolveAudio(song) }.getOrNull()
+                if (request != playRequestGeneration) return@launch
+                if (resolved != null && resolved.videoId != song.videoId) {
+                    resolved.copy(isVideo = false, isVideoOrigin = true)
+                } else {
+                    song.copy(isVideo = false, isVideoOrigin = true)
+                }
+            } else {
+                song
+            }
             val c = controller ?: return@launch
             val currentTimeline = player.queue.takeIf { it.size == c.mediaItemCount }
                 ?: (0 until c.mediaItemCount).map { c.getMediaItemAt(it).toSong() }
@@ -1599,7 +1718,7 @@ private fun MixifyApp(
             val oneOffQueue = QueueCoordinator.buildOneOffQueue(
                 currentTimeline = currentTimeline,
                 currentIndex = currentIndex,
-                tappedSong = song,
+                tappedSong = effectiveSong,
                 source = source,
             )
             c.playSongs(oneOffQueue, 0)
@@ -2429,6 +2548,13 @@ private fun MixifyApp(
     val replayCards = remember(replay.summary) {
         replay.summary?.takeUnless { it.isEmpty }?.cards(context).orEmpty()
     }
+    // The annual Replay promotion is seasonal for both Home and Library:
+    // it is shown only in December and only after 100 minutes of listening.
+    val annualReplay = rememberReplayYear(
+        active = appForeground && (selectedTab == TAB_HOME || selectedTab == TAB_LIBRARY),
+        archive = false,
+    )
+    var showAnnualReplay by rememberSaveable { mutableStateOf(false) }
 
     // ---- The track in the player ----
     // Whatever started this track knew its title and its artwork, but rarely
@@ -3054,6 +3180,20 @@ private fun MixifyApp(
                                 },
                                 contentPadding = listPadding,
                                 onEditServer = { editingPartyServer = true },
+                                onOpenNearbyJam = { navigator.push(AppRoute.NearbyJam) },
+                                openChatSignal = openPartyChatSignal,
+                                onOpenChatHandled = { openPartyChatSignal = 0 },
+                            )
+                        } else if (pageRoute == AppRoute.NearbyJam) {
+                            NearbyJamScreen(
+                                onBack = { navigator.pop() },
+                                onNavigateToListenTogether = {
+                                    navigator.pop()
+                                    if (AppRoute.ListenTogether !in navigator) {
+                                        navigator.push(AppRoute.ListenTogether)
+                                    }
+                                },
+                                contentPadding = listPadding,
                             )
                         } else if (pageRoute == AppRoute.Equalizer) {
                             EqualizerScreen(
@@ -3093,6 +3233,7 @@ private fun MixifyApp(
                                     replayLandingPage = ReplayStoryPage.INTRO
                                     navigator.push(AppRoute.Replay)
                                 },
+                                onCustomizeHome = { showCustomizeHome = true },
                                 onLyricsSources = { showLyricsSources = true },
                                 onTranslationLanguage = { showTranslationLanguage = true },
                                 onSources = { navigator.push(AppRoute.Sources) },
@@ -3384,6 +3525,30 @@ private fun MixifyApp(
                                 onMoodClick = playMood,
                                 onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                 artworkMotion = artworkMotion,
+                                speedDial = speedDial,
+                                speedDialFallbackItems = localSpeedDialItems,
+                                hideRecents = hideRecents,
+                                hideVideosFromHome = hideVideosFromHome,
+                                replaceMusicVideos = replaceMusicVideos,
+                                hideTopPicks = hideTopPicks,
+                                hideFindYourMood = hideFindYourMood,
+                                hideCategoryChips = hideCategoryChips,
+                                squareVideoThumbnails = squareVideoThumbnails,
+                                hiddenHomeSections = hiddenHomeSections,
+                                homeSectionOrder = homeSectionOrder,
+                                annualReplay = annualReplay?.let { year ->
+                                    {
+                                        ReplayYearButton(
+                                            badge = ReplayYearBadge(
+                                                year = year.year,
+                                                artworkUrl = year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl,
+                                                contentDescription = "Open Mixify Replay ${year.year}",
+                                                onOpen = { showAnnualReplay = true },
+                                            ),
+                                            height = 22.dp,
+                                        )
+                                    }
+                                },
                                 onTopPickLongPress = { pick ->
                                     pick.browseId?.let { browseId ->
                                         onShelfLongPress(
@@ -3649,6 +3814,19 @@ private fun MixifyApp(
                                         },
                                     )
                                 },
+                                annualReplay = annualReplay?.let { year ->
+                                    {
+                                        ReplayYearButton(
+                                            badge = ReplayYearBadge(
+                                                year = year.year,
+                                                artworkUrl = year.data.summary.songs.firstOrNull()?.song?.thumbnailUrl,
+                                                contentDescription = "Open Mixify Replay ${year.year}",
+                                                onOpen = { showAnnualReplay = true },
+                                            ),
+                                            height = 26.dp,
+                                        )
+                                    }
+                                },
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onRetry = viewModel::loadLibrary,
                                 refreshing = MainViewModel.Feed.LIBRARY in refreshing,
@@ -3757,6 +3935,7 @@ private fun MixifyApp(
                         AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                         AppRoute.Sources -> stringResource(R.string.sources)
                         AppRoute.ListenTogether -> stringResource(R.string.listen_together)
+                        AppRoute.NearbyJam -> stringResource(R.string.nearby_jam)
                         AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)
                         AppRoute.Equalizer -> stringResource(R.string.equalizer)
                         AppRoute.Settings -> stringResource(R.string.settings)
@@ -4074,19 +4253,69 @@ private fun MixifyApp(
                             if (route != AppRoute.Downloads) {
                                 TopBarDownloadButton(onClick = { navigator.push(AppRoute.Downloads) })
                             }
-                            // Not on a release page, whose pill already carries
-                            // three of its own controls — Apple Music leaves the
-                            // profile off its album pages too.
-                            if (!isReleaseDetail) TopBarAccountButton(
-                                account = account,
-                                onClick = {
-                                    if (signedIn) {
-                                        viewModel.loadChannels()
-                                        showAccountSelector = true
-                                    } else navigator.push(AppRoute.Settings)
-                                },
-                                onSwipeProfile = { forward -> viewModel.stepProfile(forward) },
-                            )
+                            // Listen Together shortcut and Account button.
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (route == null && detail == null && selectedTab == TAB_HOME) {
+                                    val unreadChatCount = if (partyState.inParty) partyChatState.unreadCount else 0
+                                    IconButton(
+                                        onClick = { navigator.push(AppRoute.ListenTogether) },
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(34.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .thumbnailBorder(CircleShape),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    SfIcons.Groups,
+                                                    contentDescription = stringResource(R.string.listen_together),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                            if (unreadChatCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = if (unreadChatCount > 9) "9+" else unreadChatCount.toString(),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                // Not on a release page, whose pill already carries
+                                // three of its own controls — Apple Music leaves the
+                                // profile off its album pages too.
+                                if (!isReleaseDetail) TopBarAccountButton(
+                                    account = account,
+                                    onClick = {
+                                        if (signedIn) {
+                                            viewModel.loadChannels()
+                                            showAccountSelector = true
+                                        } else navigator.push(AppRoute.Settings)
+                                    },
+                                    onSwipeProfile = { forward -> viewModel.stepProfile(forward) },
+                                )
+                            }
                         }
                     },
                 )
@@ -4133,6 +4362,19 @@ private fun MixifyApp(
                         .onSizeChanged { floatingBarsHeight.intValue = it.height },
                 ) {
                     QueueActionNoticeHost(queueNotice)
+                    AnimatedVisibility(
+                        visible = hasActiveJam && AppRoute.NearbyJam !in navigator,
+                        enter = fadeIn() + slideInVertically { it },
+                        exit = fadeOut() + slideOutVertically { it },
+                    ) {
+                        CompactActiveJamIndicator(
+                            roomCode = nearbyJamState.activeRoomCode ?: nearbyJamState.joinedRoomCode,
+                            connectedCount = nearbyJamState.connectedPeers.size,
+                            isHost = nearbyJamState.isHost,
+                            onClick = { navigator.push(AppRoute.NearbyJam) },
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
                     // Liquid glass replaces the two stacked bars with the single
                     // component they are stacked to imitate: the now playing
                     // controls dock into the tab bar rather than riding above it,
@@ -4176,6 +4418,19 @@ private fun MixifyApp(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     QueueActionNoticeHost(queueNotice)
+                    AnimatedVisibility(
+                        visible = hasActiveJam && AppRoute.NearbyJam !in navigator,
+                        enter = fadeIn() + slideInVertically { it },
+                        exit = fadeOut() + slideOutVertically { it },
+                    ) {
+                        CompactActiveJamIndicator(
+                            roomCode = nearbyJamState.activeRoomCode ?: nearbyJamState.joinedRoomCode,
+                            connectedCount = nearbyJamState.connectedPeers.size,
+                            isHost = nearbyJamState.isHost,
+                            onClick = { navigator.push(AppRoute.NearbyJam) },
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
                     player.song?.let { song ->
                         MiniPlayer(
                             song = song,
@@ -4212,6 +4467,10 @@ private fun MixifyApp(
         }
 
         val playerRaised = showNowPlaying && playerSong != null
+        val chatObscured = playerRaised || webSession != null || replayStory != null || showReplayShare || onboardingVisible
+        LaunchedEffect(chatObscured) {
+            ListenTogether.setChatObscured(chatObscured)
+        }
 
         // ---- The page's still, for a menu hung over it ----
         // Taken as a ⋮ or ⋯ menu opens over a page, let go once it has played
@@ -4403,6 +4662,26 @@ private fun MixifyApp(
             val inCache by produceState(false, song.videoId, cacheVersion) {
                 value = song.localUri == null &&
                     withContext(Dispatchers.IO) { AudioCache.holds(song.videoId) }
+            }
+            val menuHeatmap by produceState<TrackHeatmapSnapshot?>(
+                initialValue = null,
+                key1 = song.videoId,
+                key2 = player.durationMs,
+                key3 = fromPlayer,
+            ) {
+                value = if (fromPlayer && song.videoId.isNotBlank() && player.durationMs > 0L) {
+                    withContext(Dispatchers.IO) {
+                        HeatmapProcessor.buildSnapshot(
+                            PlaybackHeatmapStore.getRecord(song.videoId),
+                            player.durationMs,
+                        )
+                    }
+                } else {
+                    null
+                }
+            }
+            val activeMenuHeatmap = menuHeatmap?.takeIf {
+                fromPlayer && !partyState.controlsLocked && it.hasReplayPeak
             }
             SongActionsMenu(
                 song = song,
@@ -4602,6 +4881,25 @@ private fun MixifyApp(
                 } else {
                     null
                 },
+                onJumpToMostReplayed = activeMenuHeatmap?.let { heatmap ->
+                    {
+                        songActions = null
+                        controller?.let { mediaController ->
+                            val duration = mediaController.duration.takeIf { it > 0L } ?: player.durationMs
+                            val maxSafe = if (duration > 0L) {
+                                (duration - SEEK_END_GUARD_MS).coerceAtLeast(0L)
+                            } else {
+                                heatmap.peakPositionMs
+                            }
+                            mediaController.seekTo(heatmap.peakPositionMs.coerceIn(0L, maxSafe))
+                        }
+                    }
+                },
+                mostReplayedTime = activeMenuHeatmap?.let { heatmap ->
+                    val mins = java.util.concurrent.TimeUnit.MILLISECONDS.toMinutes(heatmap.peakPositionMs)
+                    val secs = java.util.concurrent.TimeUnit.MILLISECONDS.toSeconds(heatmap.peakPositionMs) % 60
+                    "%d:%02d".format(java.util.Locale.ROOT, mins, secs)
+                },
             )
         }
         // ---- Now Playing ----
@@ -4759,9 +5057,26 @@ private fun MixifyApp(
                     ) { song ->
                         songMenuBody(song)
                     }
+                    ListenTogetherChatBannerOverlay(
+                        onOpenChat = { code -> openPartyChat(code) },
+                    )
+                    QueueActionNoticeHost(
+                        notice = queueNotice,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 12.dp),
+                    )
                 }
             }
         }
+
+        // ---- Annual Replay 2026 ----
+        ReplayYearHost(
+            year = annualReplay,
+            open = showAnnualReplay,
+            onClose = { showAnnualReplay = false },
+        )
 
         // ---- Replay stories ----
         // Mounted out here rather than inside the pane above, because a story
@@ -5107,9 +5422,11 @@ private fun MixifyApp(
                     ?.let { id ->
                         {
                             val url = if (target.type == BrowseType.PLAYLIST) {
-                                com.mixify.music.playback.MixifyShareLinks.playlist(id) ?: "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
+                                com.mixify.music.playback.MixifyShareLinks.playlist(id)
+                                    ?: "https://music.youtube.com/playlist?list=${id.removePrefix("VL")}"
                             } else {
-                                "https://music.youtube.com/browse/$id"
+                                com.mixify.music.playback.MixifyShareLinks.browse(id)
+                                    ?: "https://music.youtube.com/browse/$id"
                             }
                             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -5396,6 +5713,14 @@ private fun MixifyApp(
                     },
                 )
             }
+        }
+
+        if (showCustomizeHome) {
+            BackHandler { showCustomizeHome = false }
+            CustomizeHomeDialog(
+                hazeState = hazeState,
+                onDismiss = { showCustomizeHome = false },
+            )
         }
 
         if (showLyricsSources) {
@@ -5864,6 +6189,31 @@ private fun MixifyApp(
             )
         }
 
+        // Global popup for incoming Nearby Jam invitations over any screen
+        NearbyJamInviteOverlay(
+            onAccepted = { _ ->
+                dismissPlayer()
+                replayStory = null
+                showReplayShare = false
+                webSession = null
+                if (navigator.visibleRoute() == AppRoute.NearbyJam) {
+                    navigator.pop()
+                }
+                if (AppRoute.ListenTogether !in navigator) {
+                    if (AppRoute.Settings !in navigator) {
+                        navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
+                    } else {
+                        navigator.push(AppRoute.ListenTogether)
+                    }
+                }
+            },
+        )
+
+        if (!playerRaised) {
+            ListenTogetherChatBannerOverlay(
+                onOpenChat = { code -> openPartyChat(code) },
+            )
+        }
     }
 }
 
