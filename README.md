@@ -42,7 +42,7 @@ A favourite on repeat, something new to discover, or a song shared with a friend
 More screenshots and the full feature list are on [mixify.co.in](https://mixify.co.in/).
 
 <p align="center">
-  <img src="assets/listen-together-wide.gif" alt="Listen Together: start a party, share the code, listen in sync" />
+  <img src="assets/listen-together-wide-chat.gif" alt="Listen Together: start a party, share the code, listen in sync" />
 </p>
 
 <h2 align="center">Start listening</h2>
