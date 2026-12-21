@@ -73,7 +73,7 @@ class AddonClient(rawBaseUrl: String, private val pickedQuality: String? = null)
      * Whether this addon only answers the genuine app, so every request has to
      * carry [AddonAuth]'s token and proof.
      *
-     * Learned rather than configured: the manifest declares `bitchordAuth`, or
+     * Learned rather than configured: the manifest declares `mixifyAuth`, or
      * a request comes back `401` with `WWW-Authenticate: Mixify`. Until then
      * nothing is sent, so an addon that never asked never sees a credential.
      */

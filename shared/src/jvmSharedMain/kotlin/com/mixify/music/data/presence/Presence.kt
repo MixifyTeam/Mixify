@@ -115,7 +115,7 @@ class Presence(
     }
 
     companion object {
-        const val ENDPOINT = "https://api.bitchord.kushagrasingh.in/api/presence"
+        const val ENDPOINT = "https://api.mixify.co.in/api/presence"
         private const val TAG = "Presence"
         private const val DEFAULT_INTERVAL_SEC = 300
         private const val MIN_INTERVAL_SEC = 60

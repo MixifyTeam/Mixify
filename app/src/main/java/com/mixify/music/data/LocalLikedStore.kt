@@ -15,7 +15,7 @@ import org.json.JSONObject
  */
 object LocalLikedStore {
     const val BROWSE_ID = "local:liked"
-    private const val PREF_NAME = "bitchord_local_liked_songs"
+    private const val PREF_NAME = "mixify_local_liked_songs"
     private const val KEY_SONGS = "songs_json"
 
     private lateinit var prefs: SharedPreferences

@@ -87,7 +87,7 @@ class AddonSource(
      * rather than after it. The manifest is the client's shared, cached copy,
      * which the request was about to read for its settings anyway.
      *
-     * An addon that doesn't declare `bitchordAuth` is out of date but still
+     * An addon that doesn't declare `mixifyAuth` is out of date but still
      * used: the sources screen flags it, and nothing is sent to it but the
      * plain requests it has always had. One that declares it needs this device
      * verified. While the device was just refused, every request would fail
@@ -98,7 +98,7 @@ class AddonSource(
         if (shutOut(what)) return false
         val declared = refreshPolicy()
         if (shutOut(what)) return false
-        if ((declared ?: live.bitchordAuth) != true) return true
+        if ((declared ?: live.mixifyAuth) != true) return true
         AddonAuth.standingRefusal()?.let { reason ->
             if (reason != loggedRefusal) {
                 loggedRefusal = reason
@@ -117,7 +117,7 @@ class AddonSource(
     /**
      * Reads the manifest (the client's cached copy when there is one) and
      * stores what it says. An addon with no usable manifest is recorded as out
-     * of date, since it has nowhere to declare `bitchordAuth`; a manifest that
+     * of date, since it has nowhere to declare `mixifyAuth`; a manifest that
      * merely couldn't be fetched just now changes nothing.
      *
      * Returns whether the addon is up to date by what was just read, or null
@@ -194,7 +194,7 @@ class AddonSource(
                 // No readable manifest is not the same as no addon: one that
                 // never published a manifest still answers a search, and is
                 // healthy the moment it does. It has nowhere to declare
-                // `bitchordAuth`, though, so it is recorded as out of date and
+                // `mixifyAuth`, though, so it is recorded as out of date and
                 // the row flags that on its own line.
                 if (failure is AddonException) SourceRegistry.markAddonOutdated(config.id)
                 if (client.probeSearch().isSuccess) {

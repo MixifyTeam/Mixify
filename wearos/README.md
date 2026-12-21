@@ -34,14 +34,14 @@ the same signing key. So the watch app takes the phone app's ids:
 
 | Watch build | Package | Pairs with |
 | --- | --- | --- |
-| `devDebug` | `com.dev.bitchord` | the phone's `devDebug` (debug key) |
-| `prodRelease` | `com.mixify.music` | the phone's `prodRelease` (release key) |
+| `devDebug` | `com.mixify.app.dev` | the phone's `devDebug` (debug key) |
+| `prodRelease` | `com.mixify.app` | the phone's `prodRelease` (release key) |
 
 A watch build only finds a phone build of the same flavor **and** signed with
 the same key. Published phone APKs are signed in CI with the key from
 `secrets.KEYSTORE_BASE64`, which is not the keystore in a local checkout, so
 the prod watch APK for those phones has to come from CI too. `android.yml`
-uploads it as `bitchord-wear-prod-release-signed`.
+uploads it as `mixify-wear-prod-release-signed`.
 
 ## Build and install
 
@@ -64,4 +64,4 @@ change on), from the same flavor and signed with the same key.
 
 Debug builds are shrunk and non-debuggable, because an un-R8'd, debuggable
 Compose app is noticeably slower on a watch CPU. To get a debugger back, pass
-`-Pbitchord.wearDebuggable=true`.
+`-Pmixify.wearDebuggable=true`.

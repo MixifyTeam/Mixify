@@ -923,7 +923,7 @@ object AppSettings {
      * one here was a measurable slice of cold start.
      */
     fun init(context: Context, authStore: AuthStore) {
-        prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
+        prefs = context.getSharedPreferences("mixify_settings", Context.MODE_PRIVATE)
         this.authStore = authStore
         com.mixify.music.data.spotify.LocalPlaylistStore.init(context)
         com.mixify.music.data.LocalLikedStore.init(context)

@@ -1,5 +1,5 @@
 {
-  "name": "@bitchord/extension",
+  "name": "@mixify/extension",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,7 @@
     "icons": "node scripts/gen-icons.mjs"
   },
   "dependencies": {
-    "@bitchord/shared": "workspace:*"
+    "@mixify/shared": "workspace:*"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
@@ -23,5 +23,5 @@
     "typescript": "^7.0.2",
     "wxt": "^0.21.4"
   },
-  "version": "0.4.5"
+  "version": "0.4.4"
 }

@@ -56,3 +56,21 @@ AGENTS.md
 
 # Duplicate local project
 /Mixify/
+
+# Local and generated files
+/app/src/main/res_backup/
+/tv/prod/
+.gradle/
+.kotlin/
+.idea/
+**/build/
+node_modules/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+.env
+.env.*
+!.env.example

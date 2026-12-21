@@ -41,8 +41,8 @@ object PlaybackDebugLog {
      */
     fun describeUrl(url: String?, nowEpochSec: Long = System.currentTimeMillis() / 1000L): String {
         if (url.isNullOrBlank()) return "<null>"
-        if (url.startsWith("bitchord://") || url.startsWith("file://") || url.startsWith("content://")) {
-            // bitchord:// isn't http(s), parse lightweight query parameters safely
+        if (url.startsWith("mixify://") || url.startsWith("file://") || url.startsWith("content://")) {
+            // mixify:// isn't http(s), parse lightweight query parameters safely
             val scheme = url.substringBefore("://")
             val rest = url.substringAfter("://", "")
             val authority = rest.substringBefore('/').substringBefore('?')

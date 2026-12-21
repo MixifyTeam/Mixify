@@ -142,7 +142,7 @@ class DiscordRPC(
     /**
      * The name Discord puts after "Listening to". Taken from the app's own
      * label so it tracks a rename, with the dev flavor's suffix dropped —
-     * a side-by-side dev install should still look like bitchord to everyone
+     * a side-by-side dev install should still look like Mixify to everyone
      * else on Discord.
      */
     private fun appName(): String =

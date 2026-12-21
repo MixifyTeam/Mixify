@@ -1,25 +1,34 @@
-/** Official Mixify origin; set MIXIFY_SITE_ORIGINS if the web player is hosted elsewhere. */
+/** The web player's production origin. */
 export const PRODUCTION_ORIGIN = 'https://mixify.co.in';
 
-/** Vite development server (web/app/vite.config.ts keeps port 5173 stable). */
+/** The same site at its Cloudflare Pages address (the production branch's deploy). */
+const PAGES_ORIGIN = 'https://mixify-8bw.pages.dev';
+
+/** The Vite dev server (web/app/vite.config.ts pins the port). */
 const DEV_ORIGIN = 'http://localhost:5173';
 
 /**
- * The only web origins permitted to communicate with the extension.
- * Store builds omit localhost. Override the list at extension build time with
- * MIXIFY_SITE_ORIGINS=https://web.example.com,http://localhost:5173.
- * The first origin is used for the popup's "Open Mixify" link.
+ * The web app origins this extension serves. Every message is checked against
+ * this list, and it becomes externally_connectable (Chromium), the relay's
+ * content-script matches (Firefox) and the DNR rules' initiatorDomains.
+ *
+ * mixify.co.in and its pages.dev address always, and the dev server too except in a store build
+ * (MIXIFY_STORE_BUILD=1), so a published extension never answers a page on
+ * localhost. MIXIFY_SITE_ORIGINS (comma-separated) replaces the list. The
+ * first origin is the one the popup and homepage_url link to.
  */
 export const SITE_ORIGINS: string[] = (
   process.env.MIXIFY_SITE_ORIGINS ??
-  [PRODUCTION_ORIGIN, ...(process.env.MIXIFY_STORE_BUILD === '1' ? [] : [DEV_ORIGIN])].join(',')
+  [PRODUCTION_ORIGIN, PAGES_ORIGIN, ...(process.env.MIXIFY_STORE_BUILD === '1' ? [] : [DEV_ORIGIN])].join(',')
 )
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-/** WebExtension match patterns don't accept ports; exact origins are
- * independently verified by the background's sender checks.
+/**
+ * Match patterns can't carry a port, so `http://localhost:5173` becomes
+ * `http://localhost/*`. The exact origin, port included, is still enforced at
+ * runtime against SITE_ORIGINS.
  */
 export function matchPatternsFor(origins: string[]): string[] {
   return [...new Set(origins.map((o) => {

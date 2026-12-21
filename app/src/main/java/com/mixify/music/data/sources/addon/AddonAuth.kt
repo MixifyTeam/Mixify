@@ -46,7 +46,7 @@ import java.util.concurrent.TimeUnit
  * a phone is therefore useless anywhere else.
  *
  * Opt-in per addon. Nothing is sent unless the addon's manifest declares
- * `bitchordAuth`, or it answers a request with `401` and
+ * `mixifyAuth`, or it answers a request with `401` and
  * `WWW-Authenticate: Mixify`. Other addons never see the token. Even when
  * they do, a proof is bound to one host, so it cannot be replayed to another.
  *
@@ -55,11 +55,11 @@ import java.util.concurrent.TimeUnit
 object AddonAuth {
     const val TOKEN_HEADER = "X-Mixify-Token"
     const val PROOF_HEADER = "X-Mixify-Proof"
-    private const val PROOF_CONTEXT = "bitchord-addon-proof/v1"
+    private const val PROOF_CONTEXT = "mixify-addon-proof/v1"
 
     private const val TAG = "Mixify"
     private const val KEYSTORE = "AndroidKeyStore"
-    private const val ALIAS_PREFIX = "bitchord_addon_auth_"
+    private const val ALIAS_PREFIX = "mixify_addon_auth_"
 
     /** Refreshed this long before expiry, so an in-flight search never carries a token about to lapse. */
     private const val REFRESH_BEFORE_MS = 5 * 60_000L
@@ -116,14 +116,14 @@ object AddonAuth {
         // plain files migrated on first open.
         //
         // The encrypted stores need names of their own. The legacy plain files
-        // are "bitchord_tester" / "bitchord_addon_auth"; opened encrypted under
+        // are "mixify_tester" / "mixify_addon_auth"; opened encrypted under
         // those same names, the old plaintext entries read back as missing
         // (users lose their tester code) and stay on disk in clear. Passed as
         // the plain name instead, EncryptedPrefs moves them in, verifies the
         // copy, deletes the plain file, and still falls back to that same file
         // on a device whose Keystore is unusable.
-        testerPrefs = EncryptedPrefs.open(context, "bitchord_tester_secure", "bitchord_tester")
-        val p = EncryptedPrefs.open(context, "bitchord_addon_auth_secure", "bitchord_addon_auth")
+        testerPrefs = EncryptedPrefs.open(context, "mixify_tester_secure", "mixify_tester")
+        val p = EncryptedPrefs.open(context, "mixify_addon_auth_secure", "mixify_addon_auth")
         prefs = p
         val token = p.getString("token", null)
         val alias = p.getString("alias", null)

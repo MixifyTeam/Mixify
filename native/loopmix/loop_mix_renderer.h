@@ -9,7 +9,7 @@
 // outgoing player's audio sink, so the start of the mix is sample-exact
 // against the song it takes over from, and the two decks can't drift apart.
 //
-// Copyright (C) 2026 Kushagra Singh. GPL-3.0-or-later, with the rest of BitChord.
+// Copyright (C) 2026 Kushagra Singh. GPL-3.0-or-later, with the rest of Mixify.
 #pragma once
 
 #include <atomic>
