@@ -37,8 +37,6 @@ val lastfmSecret: String = (
 val googleApiKey: String = (
     localProps.getProperty("GOOGLE_API_KEY")
         ?: System.getenv("GOOGLE_API_KEY")
-        ?: localProps.getProperty("YOUTUBE_API_KEY")
-        ?: System.getenv("YOUTUBE_API_KEY")
         ?: ""
     ).trim()
 
@@ -102,7 +100,7 @@ android {
         buildConfigField(
             "String",
             "ADDON_AUTH_URL",
-            "\"https://bitchord-auth.kushagrasingh.in\"",
+            "\"https://auth.mixify.co.in\"",
         )
         // Which release assets are this app's: the phone and TV APKs ship in
         // the same GitHub release, told apart by file name. See
@@ -445,7 +443,7 @@ dependencies {
     // ---- Casting: Google Cast sender + the route discovery it sits on ----
     // The framework and the router only. media3-cast is left out on purpose:
     // its CastPlayer hands the receiver whatever URI a MediaItem carries, and
-    // ours are `bitchord://` addresses that only the service's resolver can
+    // ours are `mixify://` addresses that only the service's resolver can
     // turn into a real stream — see [com.mixify.music.playback.cast.CastPlayback].
     implementation("com.google.android.gms:play-services-cast-framework:22.2.0")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
@@ -528,7 +526,7 @@ tasks.matching { it.name == "installDevDebug" }.configureEach { finalizedBy(veri
  * all. A SHA-256 travels with it, so the phone can tell the watch's build from
  * the one it carries even when the version numbers match.
  *
- * Costs a watch build per phone build; -Pbitchord.bundleWear=false skips it
+ * Costs a watch build per phone build; -Pmixify.bundleWear=false skips it
  * for a quick local iteration (Settings then offers no install).
  */
 abstract class BundleWearApk : DefaultTask() {
@@ -572,7 +570,7 @@ androidComponents {
     }
 }
 
-if (providers.gradleProperty("mixify.bundleWear").orElse(providers.gradleProperty("bitchord.bundleWear")).orNull != "false" && findProject(":wearos") != null) {
+if (providers.gradleProperty("mixify.bundleWear").orNull != "false" && findProject(":wearos") != null) {
     evaluationDependsOn(":wearos")
     val watchProject = project(":wearos")
     androidComponents.onVariants { variant ->

@@ -26,7 +26,7 @@ class LegacyMixifyLibraryImportTest {
             base.getSharedPreferences("$token-$name", mode)
     }
     private val source get() = context.getDatabasePath("song.db")
-    private val prefs get() = context.getSharedPreferences("bitchord_local_playlists", Context.MODE_PRIVATE)
+    private val prefs get() = context.getSharedPreferences("mixify_local_playlists", Context.MODE_PRIVATE)
 
     @Before fun fixture() {
         folder.mkdirs()
@@ -48,7 +48,7 @@ class LegacyMixifyLibraryImportTest {
             db.version = 39
         }
     }
-    @After fun cleanup() { folder.deleteRecursively(); base.deleteSharedPreferences("$token-bitchord_local_playlists") }
+    @After fun cleanup() { folder.deleteRecursively(); base.deleteSharedPreferences("$token-mixify_local_playlists") }
     private fun playlists() = JSONArray(prefs.getString("playlists_json", "[]"))
 
     @Test fun importsOnlineCollectionsInOrderAndLeavesSourceUntouched() {

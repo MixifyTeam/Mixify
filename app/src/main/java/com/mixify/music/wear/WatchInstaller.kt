@@ -80,7 +80,7 @@ object WatchInstaller {
     private val _pairing = MutableStateFlow<WatchPairingState>(WatchPairingState.Idle)
     val pairing: StateFlow<WatchPairingState> = _pairing.asStateFlow()
 
-    /** Whether this build carries a watch APK at all (a `-Pbitchord.bundleWear=false` build doesn't). */
+    /** Whether this build carries a watch APK at all (a `-Pmixify.bundleWear=false` build doesn't). */
     fun available(context: Context): Boolean = bundledHash(context) != null
 
     private var cachedHash: String? = null
@@ -218,7 +218,7 @@ object WatchInstaller {
     private fun openOnWatch(app: Context, nodeId: String) {
         val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
             .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
-            .setData(Uri.parse("bitchord-wear://${app.packageName}/update"))
+            .setData(Uri.parse("mixify-wear://${app.packageName}/update"))
         runCatching { RemoteActivityHelper(app).startRemoteActivity(intent, nodeId).get(15, TimeUnit.SECONDS) }
             .onFailure { Log.w(TAG, "couldn't open the watch app: ${it.message}") }
     }

@@ -20,7 +20,7 @@ object JamInviteLink {
 
     const val ORIGIN = "https://mixify.co.in"
 
-    private const val EXTRA_CONSUMED = "bitchord.jamInviteConsumed"
+    private const val EXTRA_CONSUMED = "mixify.jamInviteConsumed"
     private const val HOST = "mixify.co.in"
     private const val CUSTOM_SCHEME = "mixify"
     private const val CUSTOM_HOST = "party"
@@ -51,8 +51,8 @@ object JamInviteLink {
 
     /**
      * Parses an incoming invite:
-     * 1. bitchord://party/<CODE>?server=<SERVER>
-     * 2. https://bitchord.kushagrasingh.in/invite/<CODE>?server=<SERVER>
+     * 1. mixify://party/<CODE>?server=<SERVER>
+     * 2. https://mixify.co.in/invite/<CODE>?server=<SERVER>
      */
     fun parseInvite(value: String?): ParsedJamInvite? {
         val uri = runCatching { URI(value ?: return null) }.getOrNull() ?: return null
@@ -72,16 +72,16 @@ object JamInviteLink {
             return ParsedJamInvite(cleanCode(codes.single()) ?: return null, server)
         }
 
-        // 1. Custom scheme: bitchord://party/<CODE> or bitchord://party?code=<CODE>
-        if (scheme in setOf(CUSTOM_SCHEME, "bitchord") && host == CUSTOM_HOST) {
+        // 1. Custom scheme: mixify://party/<CODE> or mixify://party?code=<CODE>
+        if (scheme == CUSTOM_SCHEME && host == CUSTOM_HOST) {
             val pathPart = uri.path.orEmpty().trim('/').takeIf { it.isNotBlank() }
             val candidate = pathPart ?: extractQueryParam(query, "code") ?: return null
             val code = cleanCode(candidate) ?: return null
             return ParsedJamInvite(code = code, serverUrl = server)
         }
 
-        // 2. Official web domain: https://bitchord.kushagrasingh.in/invite/<CODE>
-        if (scheme == "https" && host in setOf(HOST, "bitchord.kushagrasingh.in")) {
+        // 2. Official web domain: https://mixify.co.in/invite/<CODE>
+        if (scheme == "https" && host == HOST) {
             val match = INVITE_PATH.matchEntire(uri.path.orEmpty()) ?: return null
             val code = match.groupValues[1].uppercase()
             return ParsedJamInvite(code = code, serverUrl = server)

@@ -1,6 +1,16 @@
-import appLogo from '@/assets/logo-mark.svg';
+import markSvg from '@/assets/logo-mark.svg?raw';
 
-/** The official Mixify Android launcher artwork, used unchanged in the player. */
+// Mixify's mark, the same file the desktop app ships, recoloured to
+// currentColor so it follows the text colour it sits in.
+const markup = markSvg.replace(/width="\d+" height="\d+"/, 'width="100%" height="100%"');
+
 export function LogoMark({ size = 20, className }: { size?: number; className?: string }) {
-  return <img src={appLogo} alt="" aria-hidden="true" width={size} height={size} className={className} style={{ width: size, height: size, objectFit: 'contain', flexShrink: 0 }} />;
+  return (
+    <span
+      aria-hidden="true"
+      className={className}
+      style={{ display: 'inline-flex', width: size, height: (size * 484) / 730 }}
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
+  );
 }

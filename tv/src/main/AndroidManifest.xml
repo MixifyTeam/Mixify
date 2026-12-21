@@ -256,7 +256,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="bitchord.kushagrasingh.in"
+                    android:host="mixify.co.in"
                     android:pathPattern="/invite/......" />
             </intent-filter>
 
@@ -266,7 +266,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="bitchord"
+                    android:scheme="mixify"
                     android:host="party" />
             </intent-filter>
 

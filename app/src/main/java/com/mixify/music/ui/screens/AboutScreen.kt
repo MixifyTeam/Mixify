@@ -275,7 +275,7 @@ private fun AboutCommunitySection(
 ) {
     AboutSettingsGroup(
         header = "Community & Info",
-        footer = "Based on BitChord by kushagrasinghx · GPL-3.0",
+        footer = "Mixify · GPL-3.0",
         style = style,
         dark = dark,
         reduceDynamicBlur = reduceDynamicBlur,

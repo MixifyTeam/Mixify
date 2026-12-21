@@ -74,7 +74,7 @@ object ListenTogetherChatNotifications {
     const val NOTIFICATION_ID = 4202
 
     private const val TAG = "ListenTogetherChatNotif"
-    private const val PREFS = "bitchord_listen_together"
+    private const val PREFS = "mixify_listen_together"
     private const val KEY_PERMISSION_PROMPTED = "chat_notif_permission_prompted"
     private const val MAX_STACKED_MESSAGES = 6
     private const val MAX_NOTIFIED_IDS = 1000

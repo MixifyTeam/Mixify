@@ -29,7 +29,7 @@ object LegacyMixifyLibraryImport {
     fun run(context: Context) {
         val source = context.getDatabasePath("song.db")
         if (!source.isFile) return
-        val prefs = context.getSharedPreferences("bitchord_local_playlists", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("mixify_local_playlists", Context.MODE_PRIVATE)
         if (prefs.getBoolean(MARKER, false)) return
         runCatching {
             SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->

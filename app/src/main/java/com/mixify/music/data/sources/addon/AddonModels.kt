@@ -73,15 +73,15 @@ data class AddonManifest(
      */
     @SerialName("checkValidLossless") val checkValidLossless: JsonElement? = null,
     /**
-     * `bitchordAuth`: the addon only serves the genuine Mixify app, so every
+     * `mixifyAuth`: the addon only serves the genuine Mixify app, so every
      * request has to carry [AddonAuth]'s token and proof. Absent means nothing
      * is sent. An addon that leaves it out but answers `401` with
      * `WWW-Authenticate: Mixify` is handled the same way, one round trip
      * later. Read through [requiresMixifyAuth].
      */
-    @SerialName("bitchordAuth") val bitchordAuth: JsonElement? = null,
+    @SerialName("mixifyAuth") val mixifyAuth: JsonElement? = null,
 ) {
-    val requiresMixifyAuth: Boolean get() = bitchordAuth.asFlag() ?: false
+    val requiresMixifyAuth: Boolean get() = mixifyAuth.asFlag() ?: false
 
     val downloadsAllowed: Boolean get() = allowDownloads.asFlag() ?: true
 

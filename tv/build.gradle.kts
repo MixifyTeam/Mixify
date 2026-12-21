@@ -54,7 +54,7 @@ val googleApiKey: String = (
 val listenTogetherServer: String = (
         localProps.getProperty("LISTEN_TOGETHER_SERVER")
             ?: System.getenv("LISTEN_TOGETHER_SERVER")
-            ?: "https://bitchord-listen-together.onrender.com"
+            ?: "https://listen.mixify.co.in"
         ).trim().trimEnd('/')
 
 /*
@@ -123,7 +123,7 @@ android {
         buildConfigField(
             "String",
             "ADDON_AUTH_URL",
-            "\"https://bitchord-auth.kushagrasingh.in\"",
+            "\"https://auth.mixify.co.in\"",
         )
         // The TV APKs share a GitHub release with the phone ones and are told
         // apart by name (MixifyTV-v1.8.apk, MixifyTV-v1.8_x86_64.apk), so
@@ -491,7 +491,7 @@ dependencies {
     // ---- Casting: Google Cast sender + the route discovery it sits on ----
     // The framework and the router only. media3-cast is left out on purpose:
     // its CastPlayer hands the receiver whatever URI a MediaItem carries, and
-    // ours are `bitchord://` addresses that only the service's resolver can
+    // ours are `mixify://` addresses that only the service's resolver can
     // turn into a real stream — see [com.mixify.music.playback.cast.CastPlayback].
     implementation("com.google.android.gms:play-services-cast-framework:22.2.0")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
@@ -531,10 +531,10 @@ val verifyDevInstall = tasks.register("verifyDevInstall") {
             .drop(1)
             .mapNotNull { line -> line.split('\t').takeIf { it.size == 2 && it[1] == "device" }?.get(0) }
         serials.forEach { serial ->
-            logger.lifecycle("verifyDevInstall: compiling com.dev.bitchord on $serial")
+            logger.lifecycle("verifyDevInstall: compiling com.mixify.app.tv.dev on $serial")
             ProcessBuilder(
                 adbPath, "-s", serial, "shell", "cmd", "package", "compile",
-                "-m", "verify", "-f", "com.dev.bitchord",
+                "-m", "verify", "-f", "com.mixify.app.tv.dev",
             ).inheritIO().start().waitFor()
         }
     }

@@ -9,7 +9,7 @@ package com.mixify.music.data.listentogether
  */
 object JamInvite {
 
-    const val ORIGIN = "https://bitchord.kushagrasingh.in"
+    const val ORIGIN = "https://mixify.co.in"
 
     /** How many characters a party code carries. */
     const val CODE_LENGTH = 6
