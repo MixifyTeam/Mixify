@@ -245,6 +245,21 @@ export class Gateway {
     this.sequence = 0;
   }
 
+  private normalizeResumeGatewayUrl(input: string): string | null {
+    try {
+      const parsed = new URL(input);
+      if (parsed.protocol !== 'wss:') return null;
+      const host = parsed.hostname.toLowerCase();
+      const isDiscordGatewayHost =
+        host === 'gateway.discord.gg' ||
+        /^gateway(?:-[a-z0-9-]+)?\.discord\.gg$/.test(host);
+      if (!isDiscordGatewayHost) return null;
+      return `${parsed.origin}/?v=9&encoding=json`;
+    } catch {
+      return null;
+    }
+  }
+
   private drop(why: string): void {
     console.info(`Mixify: Discord gateway dropped (${why})`);
     this.ready = false;
@@ -264,7 +279,7 @@ export class Gateway {
         if (payload.t === 'READY') {
           const ready = payload.d as { session_id: string; resume_gateway_url: string };
           this.sessionId = ready.session_id;
-          this.resumeUrl = `${ready.resume_gateway_url}/?v=9&encoding=json`;
+          this.resumeUrl = this.normalizeResumeGatewayUrl(ready.resume_gateway_url);
           this.sessionReady();
         } else if (payload.t === 'RESUMED') {
           this.sessionReady();
