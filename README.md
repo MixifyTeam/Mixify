@@ -7,13 +7,13 @@
 <p align="center">A free, open-source music app for Android, with a companion web player.<br />Made with care. Shared with you.</p>
 
 <p align="center">
-<a href="https://github.com/MixifyTeam/Mixify/releases/latest"><img src="https://img.shields.io/github/v/release/MixifyTeam/Mixify?style=for-the-badge&amp;label=release&amp;labelColor=24212B&amp;color=8B769D" height="28" alt="Latest release" /></a>
+<a href="https://github.com/MixifyTeam/Mixify/releases/latest"><img src="https://img.shields.io/github/v/release/MixifyTeam/Mixify?style=for-the-badge&amp;label=Release&amp;logo=github&amp;labelColor=0D1117&amp;logoColor=03FFB8&amp;color=0D1117" height="28" alt="Latest release" /></a>
   &nbsp;
-<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-80798B?style=for-the-badge&amp;labelColor=24212B" height="28" alt="License: GPL 3.0" /></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-0D1117?style=for-the-badge&amp;label=License&amp;logo=gnu&amp;labelColor=0D1117&amp;logoColor=03FFB8" height="28" alt="License: GPL 3.0" /></a>
   &nbsp;
-<a href="https://github.com/MixifyTeam/Mixify/releases"><img src="https://img.shields.io/github/downloads/MixifyTeam/Mixify/total?style=for-the-badge&amp;label=downloads&amp;labelColor=24212B&amp;color=748C85" height="28" alt="GitHub release downloads" /></a>
+<a href="https://github.com/MixifyTeam/Mixify/releases"><img src="https://img.shields.io/github/downloads/MixifyTeam/Mixify/total?style=for-the-badge&amp;label=Downloads&amp;logo=data:image%2Fsvg%2Bxml%3Bbase64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDNGRkI4IiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMTIgM3YxMm0tNS01IDUgNSA1LTVNMyAxNXY1aDE4di01Ii8%2BPC9zdmc%2B&amp;labelColor=0D1117&amp;color=0D1117" height="28" alt="GitHub release downloads" /></a>
   &nbsp;
-<a href="#privacy--project-details"><img src="https://mixify-live-counter.priyanshusharma3674.workers.dev/api/stats/live/badge.svg?v=2" height="28" alt="Listening Now — participating listeners" /></a>
+<a href="#privacy--project-details"><img src="https://img.shields.io/badge/dynamic/json?url=https:%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Flive&amp;query=%24.listeningNow&amp;style=for-the-badge&amp;label=Listening%20Now&amp;logo=data:image%2Fsvg%2Bxml%3Bbase64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkFBNTA2IiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMiAxMHY0TTcgNnYxMk0xMiAydjIwTTE3IDd2MTBNMjIgMTB2NCIvPjwvc3ZnPg%3D%3D&amp;labelColor=0D1117&amp;color=0D1117" height="28" alt="Listening Now — participating listeners" /></a>
 </p>
 
 <p align="center">
@@ -48,11 +48,11 @@ More screenshots and the full feature list are on [mixify.co.in](https://mixify.
 <h2 align="center">Start listening</h2>
 
 <p align="center">
-  <a href="https://github.com/MixifyTeam/Mixify/releases/latest"><img src="https://img.shields.io/badge/Download_APK-GitHub-8B769D?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Download APK from GitHub" /></a>
+  <a href="https://github.com/MixifyTeam/Mixify/releases/latest"><img src="https://img.shields.io/badge/Download_APK-0D1117?style=for-the-badge&amp;logo=github&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Download APK from GitHub" /></a>
   &nbsp;
-  <a href="https://mixify.co.in/"><img src="https://img.shields.io/badge/Website-Mixify-8B769D?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify official website" /></a>
+  <a href="https://mixify.co.in/"><img src="https://img.shields.io/badge/Mixify_Website-0D1117?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Mixify official website" /></a>
   &nbsp;
-  <a href="https://apkpure.com/p/com.mixify.app"><img src="https://img.shields.io/badge/APKPure-Mixify-748C85?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify on APKPure" /></a>
+  <a href="https://apkpure.com/p/com.mixify.app"><img src="https://img.shields.io/badge/Mixify_on_APKPure-0D1117?style=for-the-badge&amp;logo=android&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Mixify on APKPure" /></a>
 </p>
 
 1. Open the [latest release](https://github.com/MixifyTeam/Mixify/releases/latest) and read its notes.
@@ -80,9 +80,9 @@ Availability on third-party stores may differ from GitHub.
 Prefer listening on a computer? The **[Mixify Web Player](https://music.mixify.co.in/home)** brings your music library, playlists, albums and synced lyrics to the browser, with the same Mixify feel.
 
 <p align="center">
-  <a href="https://music.mixify.co.in/home"><img src="https://img.shields.io/badge/Open-Web_Player-00DDB3?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Open Mixify Web Player" /></a>
+  <a href="https://music.mixify.co.in/home"><img src="https://img.shields.io/badge/Open_Web_Player-0D1117?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Open Mixify Web Player" /></a>
   &nbsp;
-  <a href="https://music.mixify.co.in/extension"><img src="https://img.shields.io/badge/Get-Mixify_Extension-748C85?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Get Mixify Chrome extension" /></a>
+  <a href="https://music.mixify.co.in/extension"><img src="https://img.shields.io/badge/Get_Mixify_Extension-0D1117?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Get Mixify Chrome extension" /></a>
 </p>
 
 - **Web playback** — Browse your YouTube Music library and playlists with the Mixify browser extension. The extension must be installed separately; visiting the website does not install it automatically.
@@ -100,25 +100,25 @@ The web player is available at **[music.mixify.co.in](https://music.mixify.co.in
 
 <p align="center">
   <a href="https://t.me/mixify20">
-    <img src="https://img.shields.io/badge/Telegram-Updates-6F88A0?style=for-the-badge&logo=telegram&logoColor=white" height="30" />
+    <img src="https://img.shields.io/badge/Telegram_Updates-0D1117?style=for-the-badge&amp;logo=telegram&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Mixify updates on Telegram" />
   </a>
   &nbsp;
   <a href="https://t.me/MixifyCommunityy">
-    <img src="https://img.shields.io/badge/Telegram-Community-638B8A?style=for-the-badge&logo=telegram&logoColor=white" height="30" />
+    <img src="https://img.shields.io/badge/Telegram_Community-0D1117?style=for-the-badge&amp;logo=telegram&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Mixify community on Telegram" />
   </a>
   &nbsp;
   <a href="https://discord.gg/qtVYB2wyH3">
-    <img src="https://img.shields.io/badge/Discord-Join_us-8185AE?style=for-the-badge&logo=discord&logoColor=white" height="30" />
+    <img src="https://img.shields.io/badge/Join_Discord-0D1117?style=for-the-badge&amp;logo=discord&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Join the Mixify Discord server" />
   </a>
 </p>
 
 <p align="center">
   <a href="https://ko-fi.com/mixify">
-    <img src="https://storage.ko-fi.com/cdn/kofi3.png?v=6" height="45" alt="Support Mixify on Ko-fi" />
+    <img src="https://img.shields.io/badge/Support_on_Ko--fi-0D1117?style=for-the-badge&amp;logo=kofi&amp;logoColor=0D1117&amp;labelColor=FAA506" height="28" alt="Support Mixify on Ko-fi" />
   </a>
   &nbsp;
   <a href="https://github.com/sponsors/scisims12">
-    <img src="https://img.shields.io/badge/GitHub-Sponsors-C74C8A?style=for-the-badge&logo=githubsponsors&logoColor=white" height="45" />
+    <img src="https://img.shields.io/badge/GitHub_Sponsors-0D1117?style=for-the-badge&amp;logo=githubsponsors&amp;logoColor=0D1117&amp;labelColor=FAA506" height="28" alt="Sponsor Mixify on GitHub" />
   </a>
 </p>
 
@@ -136,7 +136,7 @@ The web player is available at **[music.mixify.co.in](https://music.mixify.co.in
 
 <p align="center">
   <a href="https://github.com/MixifyTeam/Mixify">
-    <img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&logo=github&label=Star%20Mixify&labelColor=24212B&color=9D8963" height="30" />
+    <img src="https://img.shields.io/github/stars/MixifyTeam/Mixify?style=for-the-badge&amp;label=Star%20Mixify&amp;logo=data:image%2Fsvg%2Bxml%3Bbase64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkFBNTA2IiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJtMTIgMiAzIDYuNSA3IDEtNSA1IDEuMiA3LTYuMi0zLjMtNi4yIDMuMyAxLjItNy01LTUgNy0xWiIvPjwvc3ZnPg%3D%3D&amp;labelColor=0D1117&amp;color=0D1117" height="28" alt="Star Mixify on GitHub" />
   </a>
 </p>
 
@@ -253,10 +253,10 @@ Mixify is distributed under the **[GNU General Public License v3.0](LICENSE)**. 
 </p>
 
 <p align="center">
-  <a href="https://portfolio.mixify.co.in/"><img src="https://img.shields.io/badge/Maintained_by-Priyanshu_Sharma-8B769D?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Maintained by Priyanshu Sharma" /></a>
+  <a href="https://portfolio.mixify.co.in/"><img src="https://img.shields.io/badge/Maintained_by_Priyanshu_Sharma-0D1117?style=for-the-badge&amp;logo=github&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Maintained by Priyanshu Sharma" /></a>
   &nbsp;
-  <a href="https://mixify.co.in/"><img src="https://img.shields.io/badge/Website-Mixify-748C85?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Mixify website" /></a>
+  <a href="https://mixify.co.in/"><img src="https://img.shields.io/badge/Mixify_Website-0D1117?style=for-the-badge&amp;logo=googlechrome&amp;logoColor=0D1117&amp;labelColor=03FFB8" height="28" alt="Mixify website" /></a>
   &nbsp;
-  <a href="https://ko-fi.com/mixify"><img src="https://img.shields.io/badge/Support-Mixify-00DDB3?style=for-the-badge&amp;logo=kofi&amp;logoColor=white&amp;labelColor=24212B" height="28" alt="Support Mixify" /></a>
+  <a href="https://ko-fi.com/mixify"><img src="https://img.shields.io/badge/Support_Mixify-0D1117?style=for-the-badge&amp;logo=kofi&amp;logoColor=0D1117&amp;labelColor=FAA506" height="28" alt="Support Mixify" /></a>
 </p>
 
