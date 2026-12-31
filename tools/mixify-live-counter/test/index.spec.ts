@@ -138,3 +138,38 @@ describe('Mixify Live Counter Worker', () => {
     expect(svgText).toContain('3');
   });
 });
+
+import { istDay } from '../src/counter-do';
+
+describe('Daily counts in IST', () => {
+  it('changes day at midnight India time', () => {
+    const at = Date.parse('2027-01-01T00:00:00+05:30');
+    expect(istDay(at)).toBe(istDay(at - 1) + 1);
+  });
+
+  it('deduplicates installs and play retries independently and ignores legacy sessions', async () => {
+    const ctx = createExecutionContext();
+    const post = async (path: string, body: object) => {
+      const req = new IncomingRequest('https://example.com/api/listening/' + path, {
+        method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+      });
+      const res = await worker.fetch(req, env, ctx);
+      await res.text();
+      return res.status;
+    };
+    const stats = async () => (await worker.fetch(new IncomingRequest('https://example.com/api/stats/today'), env, ctx)).json();
+    const day = istDay(Date.now());
+    const event = { sessionId: 'one', listenerId: crypto.randomUUID(), day, playId: crypto.randomUUID() };
+    await post('heartbeat', { sessionId: 'old' });
+    expect(await stats()).toMatchObject({ listenersToday: 0, songsPlayedToday: 0 });
+    await post('heartbeat', event);
+    await post('heartbeat', { ...event, sessionId: 'another' });
+    expect(await stats()).toMatchObject({ listenersToday: 1, songsPlayedToday: 0 });
+    await Promise.all([post('play', event), post('play', event)]);
+    await post('play', { ...event, playId: crypto.randomUUID() });
+    expect(await post('play', { ...event, day: day - 1 })).toBe(409);
+    expect(await post('play', { ...event, playId: '' })).toBe(400);
+    expect(await stats()).toMatchObject({ listenersToday: 1, songsPlayedToday: 2 });
+    await waitOnExecutionContext(ctx);
+  });
+});

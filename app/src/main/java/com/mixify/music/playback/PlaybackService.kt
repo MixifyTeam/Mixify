@@ -1560,7 +1560,11 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        liveCounter = LiveCounter(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()), com.mixify.music.data.Http.client)
+        liveCounter = LiveCounter(
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob()),
+            com.mixify.music.data.Http.client,
+            listenerForDay = DailyListener(applicationContext),
+        )
 
         if (com.mixify.music.data.innertube.Innertube.cookie == null) {
             com.mixify.music.data.innertube.Innertube.cookie = com.mixify.music.auth.AuthStore(this).cookie
@@ -4031,6 +4035,12 @@ class PlaybackService : MediaLibraryService() {
         // unplayable track. [retryingMediaId] is the one case that must not
         // reset; everything else still does.
         val becameCurrent = mediaItem?.mediaId
+        liveCounter?.onTrackChanged(
+            becameCurrent,
+            newPlay = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+            isPlaying = alreadyAudible || exoPlayer.isPlaying,
+        )
         if (becameCurrent == null || becameCurrent != retryingMediaId) {
             recoveryJob?.cancel()
             recoveryJob = null

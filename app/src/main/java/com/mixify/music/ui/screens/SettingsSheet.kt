@@ -1743,7 +1743,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = SfIcons.Radio,
                     title = shareLiveListeningStatusTitle,
-                    subtitle = "Contributes to the public \"Listening Now\" counter on the Mixify website. No account or track details are sent.",
+                    subtitle = "Share live status, a random daily ID and plays of 30 seconds or more. No account or track details are sent.",
                     trailing = {
                         IosSwitch(
                             checked = shareLiveListeningStatus,

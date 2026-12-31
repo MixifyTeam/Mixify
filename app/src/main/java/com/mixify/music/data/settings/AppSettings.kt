@@ -449,7 +449,7 @@ object AppSettings {
     val nearbyVisibility = MutableStateFlow(false)
 
     /** Share anonymous listening status for the public Live Counter. */
-    val shareLiveListeningStatus = MutableStateFlow(true)
+    val shareLiveListeningStatus = MutableStateFlow(false)
 
     /** Freezes the main player's mesh gradient instead of letting it drift/crossfade. */
     val reduceAnimation = MutableStateFlow(false)
@@ -1021,7 +1021,7 @@ object AppSettings {
         listenTogetherChatNotifications.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_CHAT_NOTIFICATIONS, true)
         listenTogetherChatPreviews.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_CHAT_PREVIEWS, true)
         nearbyVisibility.value = prefs.getBoolean(KEY_NEARBY_VISIBILITY, false)
-        shareLiveListeningStatus.value = prefs.getBoolean(KEY_SHARE_LIVE_LISTENING_STATUS, true)
+        shareLiveListeningStatus.value = prefs.getBoolean(KEY_SHARE_LIVE_LISTENING_STATUS, false)
         reduceAnimation.value = prefs.getBoolean(KEY_REDUCE_ANIMATION, false)
         onboardingComplete.value = prefs.getBoolean(KEY_ONBOARDING_COMPLETE, false)
         highPerformanceMode.value = prefs.getBoolean(KEY_HIGH_PERFORMANCE_MODE, false)

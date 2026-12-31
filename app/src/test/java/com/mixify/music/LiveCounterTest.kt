@@ -115,4 +115,67 @@ class LiveCounterTest {
         
         counter.onServiceDestroyed()
     }
+
+    private fun testCounter(scope: TestScope) = LiveCounter(
+        scope.backgroundScope, mockClient, UnconfinedTestDispatcher(scope.testScheduler),
+        "http://localhost", false,
+        listenerForDay = { "09056074-b488-46b1-8bd9-f2d3dccffd3c" },
+        elapsedMs = { scope.testScheduler.currentTime },
+        wallMs = { 1_800_000_000_000L + scope.testScheduler.currentTime },
+    )
+
+    private fun plays() = requests.filter { it.url.encodedPath == "/api/listening/play" }
+
+    @Test
+    fun `pauses do not count and a qualified play is sent only once`() = testScope.runTest {
+        val counter = testCounter(this)
+        counter.onTrackChanged("private-track", true, true)
+        advanceTimeBy(19_000)
+        counter.onIsPlayingChanged(false)
+        advanceTimeBy(90_000)
+        counter.onIsPlayingChanged(true)
+        advanceTimeBy(10_999)
+        assertTrue(plays().isEmpty())
+        advanceTimeBy(2)
+        assertEquals(1, plays().size)
+        counter.onIsPlayingChanged(false)
+        counter.onIsPlayingChanged(true)
+        advanceTimeBy(80_000)
+        assertEquals(1, plays().size)
+        val body = okio.Buffer().also { plays().single().body!!.writeTo(it) }.readUtf8()
+        assertTrue(body.contains("\"listenerId\"") && body.contains("\"playId\""))
+        assertTrue(!body.contains("private-track"))
+        counter.onServiceDestroyed()
+    }
+
+    @Test
+    fun `skips reset time, a duplicate callback does not, repeats count again`() = testScope.runTest {
+        val counter = testCounter(this)
+        counter.onTrackChanged("A", true, true)
+        advanceTimeBy(29_000)
+        counter.onTrackChanged("B", true, true)
+        advanceTimeBy(12_000)
+        assertTrue(plays().isEmpty())
+        counter.onTrackChanged("B", false, true)
+        advanceTimeBy(18_001)
+        assertEquals(1, plays().size)
+        counter.onTrackChanged("B", true, true)
+        advanceTimeBy(30_001)
+        assertEquals(2, plays().size)
+        counter.onServiceDestroyed()
+    }
+
+    @Test
+    fun `opting out or destroying the service cancels pending plays`() = testScope.runTest {
+        val counter = testCounter(this)
+        counter.onTrackChanged("A", true, true)
+        advanceTimeBy(15_000)
+        AppSettings.shareLiveListeningStatus.value = false
+        advanceTimeBy(60_000)
+        AppSettings.shareLiveListeningStatus.value = true
+        advanceTimeBy(20_000)
+        counter.onServiceDestroyed()
+        advanceTimeBy(60_000)
+        assertTrue(plays().isEmpty())
+    }
 }

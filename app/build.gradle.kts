@@ -61,7 +61,7 @@ val listenTogetherServer: String = (
 val liveCounterUrl: String = (
     localProps.getProperty("LIVE_COUNTER_URL")
         ?: System.getenv("LIVE_COUNTER_URL")
-        ?: ""
+        ?: "https://mixify-live-counter.priyanshusharma3674.workers.dev"
     ).trim().trimEnd('/')
 
 // See the root build.gradle.kts: one version for the phone and its watch app.

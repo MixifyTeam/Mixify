@@ -1,62 +1,17 @@
-import { Hono } from 'hono';
-
 export interface Env {
   COUNTER_DO: DurableObjectNamespace;
 }
 
-const app = new Hono<{ Bindings: Env }>();
+export { CounterDO } from './counter-do';
 
-app.post('/api/listening/heartbeat', async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!body || typeof body.sessionId !== 'string' || body.sessionId.length < 1 || body.sessionId.length > 255) {
-    return c.json({ error: 'Invalid sessionId' }, 400);
-  }
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const statsHeaders = {
+  'Content-Type': 'application/json',
+  'Cache-Control': 'no-store',
+  'Access-Control-Allow-Origin': '*',
+};
 
-  const id = c.env.COUNTER_DO.idFromName('mixify-live-counter');
-  const stub = c.env.COUNTER_DO.get(id);
-
-  const response = await stub.fetch('http://do/heartbeat', {
-    method: 'POST',
-    body: JSON.stringify({ sessionId: body.sessionId }),
-  });
-
-  return new Response(response.body, response);
-});
-
-app.post('/api/listening/stop', async (c) => {
-  const body = await c.req.json().catch(() => null);
-  if (!body || typeof body.sessionId !== 'string' || body.sessionId.length < 1 || body.sessionId.length > 255) {
-    return c.json({ error: 'Invalid sessionId' }, 400);
-  }
-
-  const id = c.env.COUNTER_DO.idFromName('mixify-live-counter');
-  const stub = c.env.COUNTER_DO.get(id);
-
-  const response = await stub.fetch('http://do/stop', {
-    method: 'POST',
-    body: JSON.stringify({ sessionId: body.sessionId }),
-  });
-
-  return new Response(response.body, response);
-});
-
-app.get('/api/stats/live', async (c) => {
-  const id = c.env.COUNTER_DO.idFromName('mixify-live-counter');
-  const stub = c.env.COUNTER_DO.get(id);
-
-  const response = await stub.fetch('http://do/live', { method: 'GET' });
-  const data = await response.json();
-
-  return c.json(data, 200, { 'Cache-Control': 'no-store' });
-});
-
-app.get('/api/stats/live/badge.svg', async (c) => {
-  const id = c.env.COUNTER_DO.idFromName('mixify-live-counter');
-  const stub = c.env.COUNTER_DO.get(id);
-
-  const response = await stub.fetch('http://do/live', { method: 'GET' });
-  const data = await response.json() as { listeningNow: number };
-  const count = data.listeningNow;
+function liveBadge(count: number): Response {
   const countStr = String(count);
 
   const labelText = 'LISTENING NOW';
@@ -79,11 +34,41 @@ app.get('/api/stats/live/badge.svg', async (c) => {
   </g>
 </svg>`;
 
-  return c.html(svg, 200, {
-    'Content-Type': 'image/svg+xml',
-    'Cache-Control': 'no-store'
-  });
-});
+  return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' } });
+}
 
-export default app;
-export { CounterDO } from './counter-do';
+export default {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    const ns = env.COUNTER_DO;
+    const counter = () => ns.get(ns.idFromName('mixify-live-counter'));
+    if (request.method === 'GET') {
+      if (path === '/api/stats/today') {
+        const res = await counter().fetch('https://counter/today');
+        return new Response(res.body, { status: res.status, headers: statsHeaders });
+      }
+      if (path === '/api/stats/live' || path === '/api/stats/live/badge.svg') {
+        const res = await counter().fetch('https://counter/live');
+        if (!res.ok) return new Response(null, { status: 503 });
+        if (path.endsWith('.svg')) return liveBadge((await res.json<{ listeningNow: number }>()).listeningNow);
+        return new Response(res.body, { headers: statsHeaders });
+      }
+    }
+    const action = /^\/api\/listening\/(heartbeat|stop|play)$/.exec(path)?.[1];
+    if (request.method !== 'POST' || !action) return new Response('Not found', { status: 404 });
+    if (Number(request.headers.get('Content-Length')) > 1024) return new Response(null, { status: 413 });
+    const invalid = () => Response.json({ error: 'Invalid counter event' }, { status: 400 });
+    const event = await request.json<Record<string, unknown>>().catch(() => null);
+    if (!event || typeof event.sessionId !== 'string' || !event.sessionId || event.sessionId.length > 255) return invalid();
+    const { sessionId, listenerId, playId, day } = event;
+    if (listenerId !== undefined || action === 'play') {
+      if (typeof listenerId !== 'string' || !uuid.test(listenerId) || !Number.isSafeInteger(day)) return invalid();
+    }
+    if (action === 'play' && (typeof playId !== 'string' || !uuid.test(playId))) return invalid();
+    const res = await counter().fetch('https://counter/' + action, {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, listenerId, day, playId: action === 'play' ? playId : undefined }),
+    });
+    return new Response(res.body, { status: res.status, headers: { 'Content-Type': 'application/json' } });
+  },
+};
