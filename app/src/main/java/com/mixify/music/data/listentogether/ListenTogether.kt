@@ -13,6 +13,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.mixify.music.MixifyApplication
 import com.mixify.music.BuildConfig
 import com.mixify.music.data.DebugLog as Log
+import com.mixify.music.data.presence.AndroidPresence
+import com.mixify.music.data.presence.Presence
 import com.mixify.music.data.settings.AppSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -87,6 +89,33 @@ sealed interface ServerUrlError {
 sealed interface ServerUrlValidationResult {
     data class Valid(val normalizedUrl: String) : ServerUrlValidationResult
     data class Invalid(val error: ServerUrlError) : ServerUrlValidationResult
+}
+
+/** Screen lifetime and process lifetime can change in either order. Neither owns the party socket. */
+internal class ListenTogetherVisibility(private val changed: (Boolean) -> Unit) {
+    private var screenOpen = false
+    private var foreground = false
+
+    @Volatile
+    var visible = false
+        private set
+
+    fun screen(active: Boolean) {
+        screenOpen = active
+        update()
+    }
+
+    fun app(active: Boolean) {
+        foreground = active
+        update()
+    }
+
+    private fun update() {
+        val next = screenOpen && foreground
+        if (next == visible) return
+        visible = next
+        changed(next)
+    }
 }
 
 sealed interface ServerConnectionState {
@@ -300,6 +329,7 @@ object ListenTogether {
     }
 
     fun setAppForeground(foreground: Boolean) {
+        visibility.app(foreground)
         ListenTogetherChatNotifications.setAppForeground(foreground)
         chatSession.setAppForeground(foreground)
         ListenTogetherChatNotifications.onChatVisibilityChanged(chatSession.isChatVisiblyOpen())
@@ -528,34 +558,25 @@ object ListenTogether {
     const val CUSTOM_SERVER_TIMEOUT_MS = 6_000L
     const val DEFAULT_SERVER_TIMEOUT_MS = 30_000L
 
-    private var isScreenActive: Boolean = false
-    private var healthMonitorJob: Job? = null
+    private var screenPresence: Presence? = null
+    private var releasePreviousSlot: (() -> Unit)? = null
+    private val visibility = ListenTogetherVisibility { visible ->
+        screenPresence?.setOpen(visible)
+        if (visible) {
+            releasePreviousSlot?.invoke()
+            releasePreviousSlot = null
+            // One explicit screen-open check, including on mobile data. No idle polling.
+            if (_state.value.connection != Connection.LIVE) refreshServerHealth()
+        }
+    }
     private var lastHealthProbeMs = 0L
     private val resolutionMutex = Mutex()
     private var activeResolutionJob: Job? = null
     private var resolutionGeneration = 0L
 
-    fun setScreenActive(active: Boolean) {
-        isScreenActive = active
-        if (active && !shouldSkipIdleProbe(
-                screenActive = true,
-                connectionLive = _state.value.connection == Connection.LIVE,
-                inParty = _state.value.code != null,
-                metered = runCatching { AppSettings.meteredConnection.value }.getOrNull(),
-            )
-        ) {
-            refreshServerHealth(showChecking = false)
-        }
-    }
+    fun setScreenActive(active: Boolean) = visibility.screen(active)
 
-    /**
-     * Whether the periodic idle health poll should be skipped.
-     *
-     * Pure so it can be unit-tested without Android. Issue #788: the old
-     * monitor polled `/healthz` every 10s whenever the screen was open, even
-     * on metered data with no party. The socket itself proves reachability
-     * while live, and nothing reads the status row unless the screen is open.
-     */
+    /** A network change alone should not wake the server for an idle or metered user. */
     internal fun shouldSkipIdleProbe(
         screenActive: Boolean,
         connectionLive: Boolean,
@@ -566,29 +587,6 @@ object ListenTogether {
         if (connectionLive) return true
         if (!inParty && metered == true) return true
         return false
-    }
-
-    private fun startHealthMonitor() {
-        healthMonitorJob?.cancel()
-        healthMonitorJob = scope.launch {
-            while (isActive) {
-                delay(HEALTH_POLL_INTERVAL_MS)
-                // Nobody is looking at the status row unless the screen is open,
-                // and every poll is a request to a server shared by every install.
-                // A live party socket already proves the server is reachable.
-                // Off-party polls are also skipped on metered connections (#788).
-                val snapshot = _state.value
-                if (!shouldSkipIdleProbe(
-                        screenActive = isScreenActive,
-                        connectionLive = snapshot.connection == Connection.LIVE,
-                        inParty = snapshot.code != null,
-                        metered = runCatching { AppSettings.meteredConnection.value }.getOrNull(),
-                    )
-                ) {
-                    refreshServerHealth(showChecking = false)
-                }
-            }
-        }
     }
 
     suspend fun resolveServerConnection(
@@ -663,7 +661,7 @@ object ListenTogether {
 
     fun refreshServerHealth(showChecking: Boolean = false) {
         val now = clock.nowMs()
-        if (!showChecking && now - lastHealthProbeMs < HEALTH_MIN_GAP_MS) return
+        if (lastHealthProbeMs != 0L && !showChecking && now - lastHealthProbeMs < HEALTH_MIN_GAP_MS) return
         lastHealthProbeMs = now
         scope.launch {
             val (job, _) = resolutionMutex.withLock {
@@ -754,11 +752,14 @@ object ListenTogether {
             defaultServer
         }
 
+        screenPresence = AndroidPresence.create(context.applicationContext)
         val code = prefs.getString(KEY_CODE, null)
         val saved = prefs.getString(KEY_TOKEN, null)
         prefs.edit().remove(KEY_CODE).remove(KEY_TOKEN).apply()
         if (!code.isNullOrBlank() && !saved.isNullOrBlank()) {
-            releaseStaleSlot(code, saved)
+            // If the user never opens Listen Together, server-side disconnect grace expires the slot.
+            val previousServer = resolveHttpBase(effectiveIdleServerBase())
+            releasePreviousSlot = { releaseStaleSlotOnServer(previousServer, code, saved) }
         }
 
         val manager = context.getSystemService(ConnectivityManager::class.java)
@@ -774,7 +775,7 @@ object ListenTogether {
                                 reconnectNow()
                             }
                             if (!shouldSkipIdleProbe(
-                                    screenActive = isScreenActive,
+                                    screenActive = visibility.visible,
                                     connectionLive = snapshot.connection == Connection.LIVE,
                                     inParty = snapshot.code != null,
                                     metered = runCatching { AppSettings.meteredConnection.value }.getOrNull(),
@@ -812,12 +813,6 @@ object ListenTogether {
                 }
             }
         }
-
-        startHealthMonitor()
-        // One resolution per process so create/join targets the right server
-        // (custom vs default fallback) without opening the screen first. The
-        // periodic monitor above is what was draining in #788, not this.
-        refreshServerHealth(showChecking = true)
     }
 
     /**
@@ -835,11 +830,6 @@ object ListenTogether {
                 Log.i(TAG, "stale party slot left to the server's grace: ${redact(failure.message)}")
             }
         }
-    }
-
-    private fun releaseStaleSlot(code: String, held: String) {
-        val server = activePartyServerBase ?: resolveHttpBase(effectiveIdleServerBase())
-        releaseStaleSlotOnServer(server, code, held)
     }
 
     /** Points this install at another server, or back at the default one if blank. */
@@ -1943,11 +1933,7 @@ object ListenTogether {
     private const val KICK_BLOCK_MS = 24L * 60 * 60 * 1000
 
     private const val PING_INTERVAL_MS = 15_000L
-    // Polled only while the Listen Together screen is open and no party socket is
-    // live (see shouldSkipIdleProbe), so 10s costs nothing when nobody is looking.
-    private const val HEALTH_POLL_INTERVAL_MS = 10_000L
-    // Debounces rapid screen toggles and network-callback bursts. Must stay at or
-    // below the poll interval, or the debounce silently stretches the poll.
+    // Debounce rapid screen toggles and network callbacks.
     private const val HEALTH_MIN_GAP_MS = 5_000L
     private const val REPORT_INTERVAL_MS = 10_000L
     private const val HEALTH_TIMEOUT_MS = 45_000L

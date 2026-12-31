@@ -1,9 +1,11 @@
 import { config } from '@/config';
+import { useParty } from '@/party/listenTogether';
+import { usePlayer } from '@/state/player';
 
 /**
  * Tells the Mixify server this tab is open, so it can count the web player
  * beside the phone and PC apps (`GET /api/stats/live`), as the apps do
- * (Presence.kt). One small POST every few minutes while the tab is open; the
+ * (Presence.kt). One small POST every few minutes while visible, playing or in a party. The
  * server sets the interval in each reply. Closing the tab sends a
  * close so the count drops straight away; if that is lost, the server forgets
  * the tab a minute or two after its last ping.
@@ -38,10 +40,13 @@ export function startLivePresence(): () => void {
   const id = installId();
   let intervalSec = DEFAULT_INTERVAL_SEC;
   let announced = false;
+  let active = false;
+  let suspended = false;
+  let generation = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const send = async (open: boolean) => {
+  const send = async (open: boolean, version = generation) => {
     // Set before sending: a ping that times out may still have been counted, so it still needs a close.
     announced = open;
     try {
@@ -52,44 +57,60 @@ export function startLivePresence(): () => void {
         body: JSON.stringify({ id, platform: 'browser', open }),
         keepalive: true,
       });
-      if (!response.ok) return;
+      if (!open || !response.ok) return;
       const reply = (await response.json()) as { intervalSec?: unknown };
-      if (typeof reply.intervalSec === 'number') intervalSec = reply.intervalSec;
+      if (version === generation && typeof reply.intervalSec === 'number') intervalSec = reply.intervalSec;
     } catch {
       // Offline or the server is down. The next ping is soon enough.
     }
   };
 
-  const loop = async () => {
-    await send(true);
+  const loop = async (version: number) => {
+    await send(true, version);
+    // A late response from before a tab switch must never restart an old loop.
+    if (version !== generation) return;
     const base = Math.min(Math.max(intervalSec, MIN_INTERVAL_SEC), MAX_INTERVAL_SEC) * 1000;
-    // ±10%, so a release that opens many tabs at once spreads out.
-    timer = setTimeout(loop, base + (Math.random() * 0.2 - 0.1) * base);
+    timer = setTimeout(() => void loop(version), base * (0.9 + Math.random() * 0.2));
   };
 
-  const setOpen = (open: boolean) => {
+  const update = () => {
+    const { status } = usePlayer.getState();
+    const listening = status === 'playing' || status === 'buffering';
+    const next = !suspended && (!document.hidden || listening || !!useParty.getState().code);
+    if (next === active) return;
+    active = next;
+    generation++;
     clearTimeout(timer);
     clearTimeout(closeTimer);
-    timer = closeTimer = undefined;
-    if (open) void loop();
-    // A tab switch flickering is not a close.
+    if (active) void loop(generation);
     else if (announced) closeTimer = setTimeout(() => void send(false), CLOSE_DEBOUNCE_MS);
   };
 
-  // Not tied to visibility: a background tab that is playing music is still listening.
   const onPageHide = () => {
-    clearTimeout(timer);
+    suspended = true;
+    update();
     clearTimeout(closeTimer);
     if (announced) void send(false);
   };
   const onPageShow = () => {
-    if (!announced) setOpen(true);
+    suspended = false;
+    update();
   };
 
-  setOpen(true);
+  const unsubscribePlayer = usePlayer.subscribe((state, prev) => {
+    if (state.status !== prev.status) update();
+  });
+  const unsubscribeParty = useParty.subscribe((state, prev) => {
+    if (state.code !== prev.code) update();
+  });
+  document.addEventListener('visibilitychange', update);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
+  update();
   return () => {
+    unsubscribePlayer();
+    unsubscribeParty();
+    document.removeEventListener('visibilitychange', update);
     window.removeEventListener('pagehide', onPageHide);
     window.removeEventListener('pageshow', onPageShow);
     onPageHide();

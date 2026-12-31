@@ -147,10 +147,7 @@ class MixifyApplication : Application(), SingletonImageLoader.Factory, Configura
         // Before anything resolves a track: an addon with `checkValidLossless`
         // is gated on this, and the gate reads "no" until it has looked.
         com.mixify.music.playback.audio.LosslessOutput.init(this)
-        // Restores a party this device is still a member of, so a process death
-        // mid-session is something the rest of the party never sees. The socket
-        // and the clock offset are not restored — both are re-established on
-        // the next connect, which is the only way to be sure they are current.
+        // Register listeners locally. The Listen Together screen starts idle network activity.
         ListenTogether.init(this)
         com.mixify.music.data.nearbyjam.NearbyJamService.init(this)
         SearchHistory.init(this)
@@ -199,8 +196,6 @@ class MixifyApplication : Application(), SingletonImageLoader.Factory, Configura
         }
         // Initialize LastFM with saved settings if available
         initLastfm()
-        // The public "apps open right now" count; see Presence.
-        com.mixify.music.data.presence.AndroidPresence.install(this)
         backgroundInit.join()
         // The startup worker may have imported old playlists after settings initialized.
         com.mixify.music.data.spotify.LocalPlaylistStore.init(this)

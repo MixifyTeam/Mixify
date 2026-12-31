@@ -1,11 +1,41 @@
 package com.mixify.music
 
 import com.mixify.music.data.listentogether.ListenTogether
+import com.mixify.music.data.listentogether.ListenTogetherVisibility
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ListenTogetherIdleHealthTest {
+    @Test
+    fun `ordinary app launches and foreground transitions do not open Listen Together`() {
+        val changes = mutableListOf<Boolean>()
+        val visibility = ListenTogetherVisibility { changes.add(it) }
+        visibility.app(true)
+        visibility.app(false)
+        visibility.app(true)
+        assertTrue(changes.isEmpty())
+        visibility.screen(true)
+        visibility.screen(true)
+        visibility.screen(false)
+        assertEquals(listOf(true, false), changes)
+    }
+
+    @Test
+    fun `screen restored before foreground waits and stops when backgrounded`() {
+        val changes = mutableListOf<Boolean>()
+        val visibility = ListenTogetherVisibility { changes.add(it) }
+        visibility.screen(true)
+        assertFalse(visibility.visible)
+        visibility.app(true)
+        visibility.app(false)
+        visibility.app(true)
+        visibility.screen(false)
+        visibility.app(false)
+        assertEquals(listOf(true, false, true, false), changes)
+    }
+
     @Test
     fun `screen closed never probes`() {
         assertTrue(ListenTogether.shouldSkipIdleProbe(false, false, false, null))
