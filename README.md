@@ -17,6 +17,12 @@
 </p>
 
 <p align="center">
+  <a href="https://mixify.co.in/#mixify-today"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Ftoday&amp;query=%24.listenersToday&amp;style=for-the-badge&amp;label=Listeners%20Today&amp;labelColor=0D1117&amp;color=03FFB8" height="28" alt="Listeners Today" /></a>
+  &nbsp;
+  <a href="https://mixify.co.in/#mixify-today"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Ftoday&amp;query=%24.songsPlayedToday&amp;style=for-the-badge&amp;label=Songs%20Played%20Today&amp;labelColor=0D1117&amp;color=FFAB5B" height="28" alt="Songs Played Today" /></a>
+</p>
+
+<p align="center">
   <a href="#start-listening">Download</a> · <a href="#little-things-that-make-listening-yours">Features</a> · <a href="#mixify-web-player">Web Player</a> · <a href="#community--support">Support</a> · <a href="#disclaimer">Disclaimer</a> · <a href="https://mixify.co.in/">Website</a>
 </p>
 
@@ -202,6 +208,10 @@ Thanks also to the people behind the libraries, tools and services Mixify uses. 
 
 The anonymous live listening counter is optional and **off by default**. To participate, enable **Share anonymous live listening status** in Settings. The public counter shows participating listeners, not all active users or total installations.
 
+**Listeners Today** counts each participating Android installation once per day. **Songs Played Today** counts each play after 30 seconds of playback. Both totals reset at midnight IST. Older builds contribute only to **Listening Now**.
+
+The [daily counters](tools/mixify-live-counter/DEPLOYMENT.md) use a random ID that changes each day and a separate ID for each qualifying play. Reports contain no song titles or account details.
+
 [Privacy policy](https://mixify.co.in/privacy) · [Terms & conditions](https://mixify.co.in/terms)
 
 <details>
@@ -259,4 +269,3 @@ Mixify is distributed under the **[GNU General Public License v3.0](LICENSE)**. 
   &nbsp;
   <a href="https://ko-fi.com/mixify"><img src="https://img.shields.io/badge/Support_Mixify-0D1117?style=for-the-badge&amp;logo=kofi&amp;logoColor=0D1117&amp;labelColor=FAA506" height="28" alt="Support Mixify" /></a>
 </p>
-
