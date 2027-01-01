@@ -9,15 +9,12 @@
   &nbsp;
 <a href="#privacy--project-details"><img src="https://img.shields.io/badge/dynamic/json?url=https:%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Flive&amp;query=%24.listeningNow&amp;style=for-the-badge&amp;label=Listening%20Now&amp;logo=data:image%2Fsvg%2Bxml%3Bbase64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkFBNTA2IiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNMiAxMHY0TTcgNnYxMk0xMiAydjIwTTE3IDd2MTBNMjIgMTB2NCIvPjwvc3ZnPg%3D%3D&amp;labelColor=0D1117&amp;color=0D1117" height="28" alt="Listening Now — participating listeners" /></a>
 </p><p align="center">
-  <a href="https://mixify.co.in/#mixify-today"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Ftoday&amp;query=%24.listenersToday&amp;style=for-the-badge&amp;label=Listeners%20Today&amp;labelColor=0D1118&amp;color=03FFB8" height="28" alt="Listeners Today" /></a>
+  <a href="https://mixify.co.in/#mixify-today"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Ftoday&amp;query=%24.listenersToday&amp;style=for-the-badge&amp;label=Listeners%20Today&amp;labelColor=0D1118&amp;color=00644F" height="28" alt="Listeners Today" /></a>
   &nbsp;
   <a href="https://mixify.co.in/#mixify-today"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fmixify-live-counter.priyanshusharma3674.workers.dev%2Fapi%2Fstats%2Ftoday&amp;query=%24.songsPlayedToday&amp;style=for-the-badge&amp;label=Songs%20Played%20Today&amp;labelColor=0D1117&amp;color=FFAB5B" height="28" alt="Songs Played Today" /></a>
 </p><p align="center">
   <a href="#start-listening">Download</a> · <a href="#little-things-that-make-listening-yours">Features</a> · <a href="#mixify-web-player">Web Player</a> · <a href="#community--support">Support</a> · <a href="#disclaimer">Disclaimer</a> · <a href="https://mixify.co.in/">Website</a>
-</p>⚠️ Important — Independent music client
-
-Mixify is an independent third-party music client. It is not affiliated with, endorsed by, or sponsored by Google, YouTube or YouTube Music. Use it in accordance with applicable laws and service terms.
-
+</p>⚠️ Important — Independent music clientMixify is an independent third-party music client. It is not affiliated with, endorsed by, or sponsored by Google, YouTube or YouTube Music. Use it in accordance with applicable laws and service terms.
 <p align="center">
   <a href="https://mixify.co.in/"><img src="https://github.com/MixifyTeam/Mixify/raw/main/assets/mixify-hero.gif" alt="Mixify — Listen. Discover. Enjoy." /></a>
 </p>A favourite on repeat, something new to discover, or a song shared with a friend. Mixify brings listening, discovery and your library together in one place.
@@ -39,7 +36,6 @@ Mixify is an independent third-party music client. It is not affiliated with, en
 2. Choose the APK that matches your device, or the universal APK when available.
 3. Open the APK and install Mixify.
 Already using Mixify?
-
 Install a compatible update signed with the same key over your existing app. Avoid uninstalling first to keep your local app data.
 
 View all releases
@@ -117,7 +113,6 @@ On Windows:
 For release builds, copy keystore.properties.example to keystore.properties and fill in your own signing details. Never commit this file or your signing keys.
 </details><h2 align="center">Built on shared work</h2>
 Mixify's current interface and code are based on BitChord 1.9 by kushagrasinghx. Mixify's branding, configuration and subsequent changes are maintained by Priyanshu Sharma.
-
 Mixify builds on the work of others; it does not claim that all its code, design or functionality was created from scratch. Original authorship, copyright notices and applicable licenses must be preserved.
 
 With thanks to:
@@ -127,9 +122,7 @@ With thanks to:
 - ViMusic — vfsfitvnm and contributors; an inspiration acknowledged by InnerTune.
 - Better Lyrics — the lyrics project.
   Thanks also to the people behind the libraries, tools and services Mixify uses. Dependency-specific credits are in the source and in-app open-source notices.
-<h2 align="center">Privacy &amp; project details</h2>The anonymous live listening counter is optional and off by default. To participate, enable Share anonymous live listening status in Settings. The public counter shows participating listeners, not all active users or total installations.
-
-Listeners Today counts each participating Android installation once per day. Songs Played Today counts each play after 30 seconds of playback. Both totals reset at midnight IST. Older builds contribute only to Listening Now.
+<h2 align="center">Privacy &amp; project details</h2>The anonymous live listening counter is optional and off by default. To participate, enable Share anonymous live listening status in Settings. The public counter shows participating listeners, not all active users or total installations.Listeners Today counts each participating Android installation once per day. Songs Played Today counts each play after 30 seconds of playback. Both totals reset at midnight IST. Older builds contribute only to Listening Now.
 
 The [daily counters](tools/mixify-live-counter/DEPLOYMENT.md) use a random ID that changes each day and a separate ID for each qualifying play. Reports contain no song titles or account details.
 
@@ -137,7 +130,6 @@ Privacy policy · Terms & conditions
 <details>
 <summary><strong>Project activity & links</strong></summary>
 The downloads badge counts GitHub release asset downloads, not unique users or installations. It does not include other stores.
-
 Find Mixify: AlternativeTo · Trendshift
 
 From the maintainer: Portfolio · GitHub · Instagram
